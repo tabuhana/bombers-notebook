@@ -148,7 +148,7 @@ pub const ALL: &[Setting] = &[
     Setting {
         id: "view",
         name: "Home view",
-        words: "board room town",
+        words: "whiteboard board town room turn",
         kind: Kind::One(&[("flat", "Flat", "2d"), ("3d", "3D", "tiles turn")]),
         starts: Starts::Word("flat"),
     },
