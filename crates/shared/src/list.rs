@@ -1,0 +1,312 @@
+//! The list of everything Bombers can do.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Thing {
+    /// Also how it is typed.
+    pub id: String,
+    pub name: String,
+    /// What else it can be found by.
+    pub words: String,
+    pub by: By,
+    pub takes: Takes,
+    /// Whether it can be done for one app instead of everything.
+    pub for_app: bool,
+}
+
+/// Who does it. A look does its own things itself, without asking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum By {
+    Bombers,
+    Look,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Takes {
+    Nothing,
+    One(Vec<Choice>),
+    Number { least: f64, most: f64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Choice {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub words: String,
+}
+
+impl Choice {
+    pub fn new(id: &str, name: &str, words: &str) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            words: words.into(),
+        }
+    }
+}
+
+impl Thing {
+    pub fn choices(&self) -> &[Choice] {
+        match &self.takes {
+            Takes::One(choices) => choices,
+            _ => &[],
+        }
+    }
+}
+
+/// One thing to do, the way it is typed: `theme nord for weather`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Do {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_app: Option<String>,
+}
+
+impl Do {
+    pub fn new(id: &str) -> Self {
+        Self {
+            id: id.into(),
+            with: None,
+            for_app: None,
+        }
+    }
+
+    pub fn with(self, with: &str) -> Self {
+        Self {
+            with: Some(with.into()),
+            ..self
+        }
+    }
+
+    pub fn for_app(self, app: &str) -> Self {
+        Self {
+            for_app: Some(app.into()),
+            ..self
+        }
+    }
+
+    /// None when nothing is typed.
+    pub fn read(line: &str) -> Option<Self> {
+        let mut words = line.split_whitespace();
+        let id = words.next()?.to_lowercase();
+        let words: Vec<&str> = words.collect();
+        let (with, app) = match words.iter().position(|word| *word == "for") {
+            Some(at) => (&words[..at], &words[at + 1..]),
+            None => (&words[..], &[][..]),
+        };
+        let some = |words: &[&str]| (!words.is_empty()).then(|| typed(&words.join(" ")));
+        Some(Self {
+            id,
+            with: some(with),
+            for_app: some(app),
+        })
+    }
+}
+
+impl fmt::Display for Do {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.id)?;
+        if let Some(with) = &self.with {
+            write!(f, " {with}")?;
+        }
+        if let Some(app) = &self.for_app {
+            write!(f, " for {app}")?;
+        }
+        Ok(())
+    }
+}
+
+/// What is wrong with something to do, in plain words.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Wrong {
+    /// It isn't on the list.
+    Unknown(String),
+    /// It is, but it has to be told more.
+    Unfinished(String),
+    /// What it was told isn't one of its choices.
+    NoChoice(String),
+    Other(String),
+}
+
+impl fmt::Display for Wrong {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let (Self::Unknown(why) | Self::Unfinished(why) | Self::NoChoice(why) | Self::Other(why)) =
+            self;
+        f.write_str(why)
+    }
+}
+
+/// What has apps to choose from.
+pub const OPEN: &str = "open";
+/// Makes an app the same as everything else again.
+pub const SAME: &str = "same";
+
+impl Do {
+    /// The same, with what was typed by its name turned into its id.
+    pub fn named(self, list: &[Thing]) -> Self {
+        let id = |thing: &str, said: String| {
+            let thing = list.iter().find(|known| known.id == thing);
+            let choices = thing.map_or(&[][..], Thing::choices);
+            let is = |choice: &&Choice| choice.id == said;
+            let by_id = choices.iter().find(is);
+            let known = by_id.or_else(|| choices.iter().find(|choice| typed(&choice.name) == said));
+            known.map_or(said.clone(), |choice| choice.id.clone())
+        };
+        Self {
+            with: self.with.map(|with| id(&self.id, with)),
+            for_app: self.for_app.map(|app| id(OPEN, app)),
+            id: self.id,
+        }
+    }
+
+    /// The thing it is on the list, if all of it can be done.
+    pub fn check<'a>(&self, list: &'a [Thing]) -> Result<&'a Thing, Wrong> {
+        let find = |id: &str| list.iter().find(|thing| thing.id == id);
+        let thing =
+            find(&self.id).ok_or_else(|| Wrong::Unknown(format!("There is no {}", self.id)))?;
+        let name = &thing.name;
+        if let Some(app) = &self.for_app {
+            if !thing.for_app {
+                let why = format!("{name} is for everything, not for one app");
+                return Err(Wrong::Other(why));
+            }
+            let apps = find(OPEN).map_or(&[][..], Thing::choices);
+            if !apps.iter().any(|known| known.id == *app) {
+                return Err(Wrong::Other(format!("There is no app called {app}")));
+            }
+            if self.with.as_deref() == Some(SAME) {
+                return Ok(thing);
+            }
+        }
+        match (&thing.takes, self.with.as_deref()) {
+            (Takes::Nothing, None) => Ok(thing),
+            (Takes::Nothing, Some(with)) => Err(Wrong::Other(format!(
+                "{name} does one thing, so {with} means nothing to it"
+            ))),
+            (Takes::One(_), None) => Err(Wrong::Unfinished(format!("{name}: which one?"))),
+            (Takes::One(choices), Some(with)) => match choices.iter().any(|known| known.id == with)
+            {
+                true => Ok(thing),
+                false => Err(Wrong::NoChoice(format!("{name}: there is no {with}"))),
+            },
+            (Takes::Number { least, most }, None) => Err(Wrong::Unfinished(format!(
+                "{name}: a number from {least} to {most}"
+            ))),
+            (Takes::Number { least, most }, Some(with)) => match with.parse::<f64>() {
+                Ok(number) if (*least..=*most).contains(&number) => Ok(thing),
+                _ => Err(Wrong::Other(format!("{name} goes from {least} to {most}"))),
+            },
+        }
+    }
+}
+
+/// "Tokyo Night" is typed `tokyo-night`.
+pub fn typed(name: &str) -> String {
+    let words: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
+    words.join("-")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_typed_is_read_and_written_the_same() {
+        for line in ["home", "theme nord", "theme nord for weather", "corners 12"] {
+            assert_eq!(Do::read(line).unwrap().to_string(), line);
+        }
+        assert_eq!(Do::read("  "), None);
+    }
+
+    #[test]
+    fn a_name_can_be_typed_as_it_is_shown() {
+        let read = Do::read("Theme Tokyo Night for Gift ideas").unwrap();
+        let meant = Do::new("theme").with("tokyo-night").for_app("gift-ideas");
+        assert_eq!(read, meant);
+    }
+
+    #[test]
+    fn a_name_that_differs_from_its_id_finds_it() {
+        let thing = |id: &str, choice: Choice| Thing {
+            id: id.into(),
+            name: id.into(),
+            words: String::new(),
+            by: By::Look,
+            takes: Takes::One(vec![choice]),
+            for_app: false,
+        };
+        let list = [
+            thing(OPEN, Choice::new("gifts", "Gift ideas", "")),
+            thing("theme", Choice::new("nord", "Nord", "")),
+        ];
+        let named = |line: &str| Do::read(line).unwrap().named(&list).to_string();
+        assert_eq!(named("open Gift ideas"), "open gifts");
+        assert_eq!(named("open gifts"), "open gifts");
+        assert_eq!(named("theme nord for gift ideas"), "theme nord for gifts");
+        assert_eq!(named("theme gone"), "theme gone");
+    }
+
+    #[test]
+    fn only_what_can_be_done_passes() {
+        let thing = |id: &str, takes: Takes, for_app: bool| Thing {
+            id: id.into(),
+            name: id.into(),
+            words: String::new(),
+            by: By::Bombers,
+            takes,
+            for_app,
+        };
+        let one = |id: &str| Takes::One(vec![Choice::new(id, id, "")]);
+        let list = [
+            thing("home", Takes::Nothing, false),
+            thing("open", one("weather"), false),
+            thing("theme", one("nord"), true),
+            thing(
+                "corners",
+                Takes::Number {
+                    least: 0.0,
+                    most: 20.0,
+                },
+                false,
+            ),
+        ];
+        let check = |line: &str| {
+            Do::read(line)
+                .unwrap()
+                .check(&list)
+                .map(|thing| thing.id.clone())
+        };
+
+        for line in [
+            "home",
+            "open weather",
+            "theme nord for weather",
+            "theme same for weather",
+            "corners 1.5",
+        ] {
+            assert!(check(line).is_ok(), "{line}");
+        }
+        assert!(matches!(check("hom"), Err(Wrong::Unknown(_))));
+        assert!(matches!(check("theme"), Err(Wrong::Unfinished(_))));
+        assert!(matches!(check("corners"), Err(Wrong::Unfinished(_))));
+        assert!(matches!(check("theme nrod"), Err(Wrong::NoChoice(_))));
+        for line in [
+            "home now",
+            "theme same",
+            "theme nord for wether",
+            "corners 21",
+            "corners nan",
+            "corners 5 for weather",
+        ] {
+            assert!(check(line).is_err(), "{line}");
+        }
+    }
+}
