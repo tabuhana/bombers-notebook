@@ -490,3 +490,15 @@ fn a_test_never_starts_with_windows() {
     assert!(other.does("startup on").is_some());
     assert_eq!(other.word("startup"), "off");
 }
+
+#[test]
+fn it_leaves_when_nobody_needs_it_whatever_happens_in_the_themes_folder() {
+    let pc = Pc::new();
+    drop(pc.other());
+    let began = Instant::now();
+    while pc.home().claim().unwrap().is_none() {
+        assert!(began.elapsed() < Duration::from_secs(14), "it is still on");
+        std::fs::write(pc.file("themes").join("note.txt"), "busy").unwrap();
+        sleep(Duration::from_millis(200));
+    }
+}

@@ -49,7 +49,7 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   hidden. It starts `happy-mask.exe`, which lies beside it.
 - A window that is started by itself starts the brain too. They talk over a local pipe, one JSON message to a line.
 - With `background` on, the brain stays on with its icon by the clock. With it off there is no icon, and it leaves
-  10 seconds after the last one hung up. A test turns it off first, or it leaves brains and icons behind.
+  10 seconds after the last one hung up, whatever else happens. A test turns it off first, or it leaves brains and icons behind.
 - Quitting tells everyone `Quit`. The windows close, the brain waits up to 5 seconds for them, and nobody who
   heard it starts the brain again.
 - Starting with Windows is off until the user turns it on. Only the usual folder can: a test never gets to Windows.

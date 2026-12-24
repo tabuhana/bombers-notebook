@@ -11,7 +11,7 @@ use notify::{RecursiveMode, Watcher};
 use shared::{BEGAN, Home, Line, Listener};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinSet;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use crate::asker::Asker;
 use crate::desktop::{Desktop, desktop};
@@ -72,13 +72,15 @@ async fn on(
     let _speakers = speakers::watch(say.clone());
     let mut talks = JoinSet::new();
     let mut next = 0;
+    let (mut alone, mut quits) = (None, None);
     while !room.is_off() {
         desktop.icon(room.has_icon());
         desktop.playing(room.playing());
         if let Some(words) = room.notice() {
             desktop.notice(words);
         }
-        let is_needed = room.is_needed();
+        let alone = until(&mut alone, !room.is_needed(), ALONE);
+        let quits = until(&mut quits, room.is_quitting(), QUITS_WITHIN);
         tokio::select! {
             came = shared::accept(&door) => {
                 next += 1;
@@ -92,8 +94,8 @@ async fn on(
                 room.settle();
             }
             Some(_) = talks.join_next() => {}
-            () = sleep(QUITS_WITHIN), if room.is_quitting() => break,
-            () = sleep(ALONE), if !is_needed => break,
+            () = sleep_until(quits.unwrap_or_else(Instant::now)), if quits.is_some() => break,
+            () = sleep_until(alone.unwrap_or_else(Instant::now)), if alone.is_some() => break,
         }
     }
     // Hanging up is what ends each talk, after its last words.
@@ -116,6 +118,12 @@ async fn door(home: &Home) -> Result<Listener> {
             door => return door,
         }
     }
+}
+
+/// When it has been so for that long, counted from when it began. Other news doesn't start it again.
+fn until(end: &mut Option<Instant>, is_so: bool, long: Duration) -> Option<Instant> {
+    *end = is_so.then(|| end.unwrap_or_else(|| Instant::now() + long));
+    *end
 }
 
 // Without it a new theme still shows the next time Bombers is started.

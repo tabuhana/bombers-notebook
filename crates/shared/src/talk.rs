@@ -73,7 +73,7 @@ impl Side {
     async fn hold(&mut self, heard: &mut impl FnMut(Heard)) -> Result<()> {
         let (mut line, state) = connect(&self.home, &self.program, self.look.as_ref()).await?;
         heard(Heard::Tell(Tell::State(state)));
-        let mut is_quitting = false;
+        let (mut is_quitting, mut listens) = (false, true);
         loop {
             tokio::select! {
                 // Windows calls hanging up an error too.
@@ -85,8 +85,9 @@ impl Side {
                     None if is_quitting => return Ok(()),
                     None => bail!("Bombers stopped"),
                 },
-                ask = self.said.recv() => match ask {
-                    Some(ask) => line.tells.say(&ask).await?,
+                ask = self.said.recv(), if listens => match ask {
+                    // It has hung up, but what it said last can be `Quit`, and still has to be read.
+                    Some(ask) => listens = line.tells.say(&ask).await.is_ok(),
                     None => return Ok(()),
                 },
             }
