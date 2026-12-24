@@ -1,0 +1,11 @@
+<!doctype html>
+<title>A frame</title>
+<script>
+const volume = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
+</script>
+<script src="/sound.js"></script>
+<script>
+const player = new Audio('/long.wav');
+addEventListener('message', ({ data }) => data === 'play' && player.play());
+setInterval(() => parent.postMessage({ level: volume.get.call(player), paused: player.paused }, '*'), 25);
+</script>

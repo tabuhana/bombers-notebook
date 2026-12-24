@@ -1,7 +1,7 @@
 # CLAUDE.md: Bombers, the brain
 
-Bombers itself, the application: what it can do, keys, settings and themes, staying on
-in the background, and later what is open, sound, the user's own AI connection, and the one installer. It holds the logic and has no
+Bombers itself, the application: what it can do, keys, settings and themes, sound,
+staying on in the background, and later what is open, the user's own AI connection, and the one installer. It holds the logic and has no
 look. Happy Mask (`../happy-mask`) is the look. Termina, Communion and Link stay whole
 without it and don't know about each other. The user's calls, kept apart from
 suggestions, and what comes next: `../docs/features/bombers-notebook.md`.
@@ -17,6 +17,7 @@ crates/shared/src/      what the brain and whatever talks to it both use. Happy 
   find.rs               the search
   colours.rs            a theme, filled in
   say.rs                the messages
+  sound.rs, sound.js    what can be heard, and the script that sets a web page's level
   home.rs, line.rs      the folder, and the line on this PC
   start.rs              reaching the brain, and starting it
   talk.rs               a line that stays open, on its own thread
@@ -25,6 +26,9 @@ crates/brain/src/       `bombers.exe`
   settings.rs           what can be set, how it starts, and what the user chose
   keys.rs               the keys it comes with, and the user's own
   themes.rs             reading Omarchy's themes
+  mixer.rs              how loud each thing should be, and which one the play key is for
+  speakers.rs           which speakers this PC has
+  play_key.rs           the play key, and what Windows shows of what is playing
   room.rs               everyone talking to the brain, and what it does for them
   stay.rs               the brain while it is on
   open.rs               opening Bombers, and starting the look
@@ -61,6 +65,16 @@ crates/brain/tests/     the real program with a real brain and pretend windows
 - The user's own themes are in `themes` in its folder, which is watched: a new one shows by itself.
 - Its folder is `.config/bombers` in the user's own folder, or what `BOMBERS_HOME` names. Each
   folder has a brain of its own.
+- Whoever plays something tells the brain (`Ask::Sounds`), hears how loud it should be (`Tell::Mixer`), and sets
+  that itself. Never through Windows' own mixer: that keeps one level for every web view on the PC, other programs'
+  too, and remembers it.
+- `level` has everything in it: the main volume, its own, mute, and the rules. Music is quieter during a call and
+  stops for a game that has its own; the town is quieter than anything else that plays.
+- A page with `sound::IN_PAGE` is silent until it is told a level. It needs `sound::SPEAKERS_LEAVE` to use chosen
+  speakers, which doesn't open the microphone. The web view needs `HardwareMediaKeyHandling` off, or it takes the
+  play key for itself.
+- Only the user's own Bombers takes the play key, never one with a folder from `BOMBERS_HOME`.
+- `Thing.of` is what it can be done for one of: apps for the theme, what can be heard for volume and mute.
 - A new setting is one entry in `settings.rs`; something new a look can do is one line in `list.rs`.
 - `SPEAKS` goes up when a message changes so that the other side can't read it.
 
@@ -70,6 +84,8 @@ crates/brain/tests/     the real program with a real brain and pretend windows
 - No comments except a short why. Small files, plain names, nothing nobody asked for.
 - Every piece has a test, in a folder of its own. A correction from the user becomes a check.
 - Nothing in a theme is ever run.
+- Tests make no sound, and change none of Windows' own. The one that takes the PC's play key for a moment is run
+  by hand: `cargo test -p bombers-brain --lib -- --ignored`.
 - What is on the list, and which keys there are, is settled with the user.
 - One heavy job at a time: ask Conductor for a GO before `scripts/check.sh` or a full build, and say when the
   PC is free. Small rebuilds are fine.

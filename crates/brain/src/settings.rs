@@ -20,6 +20,8 @@ pub struct Setting {
 
 pub enum Kind {
     Theme,
+    /// Whichever this PC has.
+    Speakers,
     /// Its id, its name, and what else it can be found by.
     One(&'static [(&'static str, &'static str, &'static str)]),
     Number(f64, f64),
@@ -27,6 +29,7 @@ pub enum Kind {
 
 enum Starts {
     Word(&'static str),
+    Number(f64),
     /// Each material remembers its own.
     Numbers(Each<f64>),
     Words(Each<&'static str>),
@@ -46,13 +49,18 @@ pub const BACKGROUND: &str = "background";
 pub const STARTUP: &str = "startup";
 pub const ON: &str = "on";
 const OFF: &str = "off";
+/// Of everything, or of one thing that can be heard.
+pub const VOLUME: &str = "volume";
+pub const MUTE: &str = "mute";
+pub const SPEAKERS: &str = "speakers";
+/// Whichever Windows uses.
+pub const USUAL: &str = "usual";
 const ITEMS: &str = "items";
 const GLASS: &str = "glass";
 const FROST: &str = "frost";
 /// What items were before a theme said so, for when a theme that doesn't is chosen.
 const BEFORE: &str = "before-theme";
-const THEME: &str = "theme";
-const APPS: &str = "app-themes";
+pub const THEME: &str = "theme";
 const KEYS: &str = "keys";
 
 pub const ALL: &[Setting] = &[
@@ -153,6 +161,27 @@ pub const ALL: &[Setting] = &[
         starts: Starts::Word("flat"),
     },
     Setting {
+        id: VOLUME,
+        name: "Volume",
+        words: "sound loud quiet audio mixer level",
+        kind: Kind::Number(0.0, 100.0),
+        starts: Starts::Number(100.0),
+    },
+    Setting {
+        id: MUTE,
+        name: "Mute",
+        words: "sound silent quiet audio off",
+        kind: ON_OR_OFF,
+        starts: Starts::Word(OFF),
+    },
+    Setting {
+        id: SPEAKERS,
+        name: "Speakers",
+        words: "sound output headphones headset audio device",
+        kind: Kind::Speakers,
+        starts: Starts::Word(USUAL),
+    },
+    Setting {
         id: BACKGROUND,
         name: "Run in the background",
         words: "keep running stay on icon clock tray closed",
@@ -170,6 +199,20 @@ pub const ALL: &[Setting] = &[
 
 const ON_OR_OFF: Kind = Kind::One(&[(ON, "On", "yes"), (OFF, "Off", "no")]);
 
+pub fn find(id: &str) -> Option<&'static Setting> {
+    ALL.iter().find(|setting| setting.id == id)
+}
+
+/// Where what was chosen for one app, or one thing that can be heard, is kept.
+fn own(id: &str) -> Option<&'static str> {
+    match id {
+        THEME => Some("app-themes"),
+        VOLUME => Some("volumes"),
+        MUTE => Some("muted"),
+        _ => None,
+    }
+}
+
 impl<T: Copy> Each<T> {
     fn of(&self, material: &str) -> T {
         match material {
@@ -184,6 +227,7 @@ impl Setting {
     fn start(&self, material: &str) -> Value {
         match &self.starts {
             Starts::Word(word) => Value::Word((*word).into()),
+            Starts::Number(number) => Value::Number(*number),
             Starts::Words(each) => Value::Word(each.of(material).into()),
             Starts::Numbers(each) => Value::Number(each.of(material)),
             Starts::OfGlass(number) => Value::Number(*number),
@@ -193,7 +237,7 @@ impl Setting {
     /// The material that remembers it, while items are made of `items`.
     fn material<'a>(&self, items: &'a str) -> Option<&'a str> {
         match self.starts {
-            Starts::Word(_) => None,
+            Starts::Word(_) | Starts::Number(_) => None,
             Starts::Numbers(_) | Starts::Words(_) => Some(items),
             Starts::OfGlass(_) => Some(GLASS),
         }
@@ -201,7 +245,7 @@ impl Setting {
 
     fn fits(&self, value: &Value) -> bool {
         match (&self.kind, value) {
-            (Kind::Theme, Value::Word(_)) => true,
+            (Kind::Theme | Kind::Speakers, Value::Word(_)) => true,
             (Kind::One(choices), Value::Word(word)) => choices.iter().any(|(id, ..)| id == word),
             (Kind::Number(least, most), Value::Number(number)) => (*least..=*most).contains(number),
             _ => false,
@@ -220,7 +264,7 @@ impl Setting {
 }
 
 pub fn materials() -> impl Iterator<Item = &'static str> {
-    let items = ALL.iter().find(|setting| setting.id == ITEMS);
+    let items = find(ITEMS);
     let choices = match items.map(|items| &items.kind) {
         Some(Kind::One(choices)) => *choices,
         _ => &[],
@@ -308,8 +352,10 @@ impl Settings {
         {
             *theme = themes::FIRST.into();
         }
-        let own = self.words_in(APPS).filter(|(_, theme)| is_here(theme));
-        let own = own.collect();
+        let own = own(THEME)
+            .into_iter()
+            .flat_map(|table| self.words_in(table));
+        let own = own.filter(|(_, theme)| is_here(theme)).collect();
         let keys = keys::keys(self.words_in(KEYS), &mut troubles);
         Chosen {
             values,
@@ -353,15 +399,42 @@ impl Settings {
         }
     }
 
-    /// No theme makes it the same as the rest.
-    pub fn choose_for(&mut self, app: &str, theme: Option<&str>) {
-        self.put_or_take(APPS, app, theme);
+    /// None makes it the same as the rest.
+    pub fn choose_for(&mut self, id: &str, one: &str, value: Option<&Value>) {
+        if let Some(table) = own(id) {
+            self.put_or_take(table, one, value);
+        }
+    }
+
+    /// Of everything, or of one thing.
+    pub fn volume(&self, one: Option<&str>) -> f64 {
+        match self.value_for(VOLUME, one) {
+            Some(Value::Number(volume)) => volume,
+            _ => 100.0,
+        }
+    }
+
+    pub fn is_muted(&self, one: Option<&str>) -> bool {
+        self.value_for(MUTE, one) == Some(Value::Word(ON.into()))
+    }
+
+    pub fn speakers(&self) -> String {
+        self.word(SPEAKERS)
+    }
+
+    fn value_for(&self, id: &str, one: Option<&str>) -> Option<Value> {
+        let setting = find(id)?;
+        let said = match one {
+            Some(one) => self.table(own(id))?.get(one),
+            None => self.said.get(id),
+        };
+        said.and_then(read).filter(|value| setting.fits(value))
     }
 
     /// An empty key is none, even where Bombers would give it one.
     pub fn give_key(&mut self, what: &Do, key: Option<&Key>) {
         let key = key.map(ToString::to_string).unwrap_or_default();
-        self.put_or_take(KEYS, &what.to_string(), Some(&key));
+        self.put_or_take(KEYS, &what.to_string(), Some(&Value::Word(key)));
     }
 
     pub fn is_on(&self, id: &str) -> bool {
@@ -373,7 +446,7 @@ impl Settings {
     }
 
     fn word(&self, id: &str) -> String {
-        let setting = ALL.iter().find(|setting| setting.id == id);
+        let setting = find(id);
         let fits = |value: &Value| setting.is_some_and(|setting| setting.fits(value));
         let said = self.said.get(id).and_then(read).filter(fits);
         let value = said.or_else(|| Some(setting?.start("")));
@@ -403,10 +476,10 @@ impl Settings {
         }
     }
 
-    fn put_or_take(&mut self, table: &str, id: &str, word: Option<&str>) {
+    fn put_or_take(&mut self, table: &str, id: &str, value: Option<&Value>) {
         let said = inner(&mut self.said, table);
-        match word {
-            Some(word) => said.insert(id.into(), word.into()),
+        match value {
+            Some(value) => said.insert(id.into(), written(value)),
             None => said.remove(id),
         };
     }
@@ -454,7 +527,7 @@ mod tests {
     use super::*;
 
     fn setting(id: &str) -> &'static Setting {
-        ALL.iter().find(|setting| setting.id == id).unwrap()
+        find(id).unwrap()
     }
 
     fn choose(settings: &mut Settings, id: &str, typed: &str) {
@@ -482,7 +555,9 @@ mod tests {
         let mut settings = Settings::open(folder.path()).unwrap();
         choose(&mut settings, "theme", "nord");
         choose(&mut settings, "corners", "4.5");
-        settings.choose_for("weather", Some("white"));
+        settings.choose_for(THEME, "weather", Some(&Value::Word("white".into())));
+        settings.choose_for(VOLUME, "town", Some(&Value::Number(20.0)));
+        settings.choose_for(MUTE, "town", Some(&Value::Word(ON.into())));
         settings.save().unwrap();
 
         let again = chosen(&Settings::open(folder.path()).unwrap());
@@ -490,6 +565,10 @@ mod tests {
         assert_eq!(again.word("theme"), Some("nord"));
         assert_eq!(again.number("corners"), Some(4.5));
         assert_eq!(again.themes["weather"], "white");
+        let again_settings = Settings::open(folder.path()).unwrap();
+        assert_eq!(again_settings.volume(Some("town")), 20.0);
+        assert!(again_settings.is_muted(Some("town")) && !again_settings.is_muted(None));
+        assert_eq!(again_settings.volume(Some("music")), 100.0);
         assert_eq!(again.troubles, [""; 0]);
     }
 

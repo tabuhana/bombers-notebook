@@ -6,7 +6,9 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use shared::{Ask, Choice, Do, Heard, Home, Look, OPEN, State, Talk, Tell};
+use shared::{
+    Ask, Choice, Do, Heard, Home, Look, OPEN, Press, Sound, SoundKind, State, Takes, Talk, Tell,
+};
 use tempfile::TempDir;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_bombers");
@@ -105,6 +107,7 @@ impl Side {
             (Tell::Chosen(chosen), Some(state)) => state.chosen = chosen.clone(),
             (Tell::List(list), Some(state)) => state.list = list.clone(),
             (Tell::Themes(themes), Some(state)) => state.themes = themes.clone(),
+            (Tell::Mixer(mixer), Some(state)) => state.mixer = mixer.clone(),
             _ => {}
         }
         tell
@@ -156,6 +159,25 @@ impl Side {
         key.map(ToString::to_string)
     }
 
+    fn plays(&self, id: &str, kind: SoundKind, is_playing: bool) {
+        self.talk.say(Ask::Sounds(vec![Sound {
+            id: id.into(),
+            name: id.to_uppercase(),
+            kind,
+            is_playing,
+            has_music: false,
+            song: None,
+            can: match kind {
+                SoundKind::Music => vec![Press::Play, Press::Pause],
+                _ => Vec::new(),
+            },
+        }]));
+    }
+
+    fn level(&self, id: &str) -> Option<f64> {
+        Some(self.state().mixer.level(id)?.level)
+    }
+
     fn has_theme(&self, id: &str) -> bool {
         self.state().themes.iter().any(|theme| theme.id == id)
     }
@@ -205,6 +227,64 @@ fn a_window_that_closes_halfway_leaves_nobody_waiting() {
         drop(window);
         assert!(asked.join().unwrap().contains("closed"));
     });
+}
+
+#[test]
+fn everyone_knows_how_loud_everything_is() {
+    let pc = Pc::new();
+    let (mut music, mut town, mut other) = (pc.other(), pc.window(), pc.other());
+    let trouble = other.does("play-pause").unwrap();
+    assert!(trouble.contains("Nothing"), "{trouble}");
+
+    music.plays("music", SoundKind::Music, true);
+    town.plays("town", SoundKind::Town, true);
+    let is_under = |side: &Side| side.level("town").is_some_and(|level| level < 0.5);
+    town.until("the town is under the music", is_under);
+    assert_eq!(town.level("music"), Some(1.0));
+
+    // A level for one thing, by the name it is shown with, and one for everything.
+    other.until("what can be heard", |side| side.level("town").is_some());
+    assert_eq!(other.does("volume 50 for MUSIC"), None);
+    music.until("its own level", |side| side.level("music") == Some(0.25));
+    assert_eq!(other.does("mute on"), None);
+    music.until("silence", |side| side.level("music") == Some(0.0));
+    assert_eq!(other.does("mute off"), None);
+    assert!(other.does("volume 50 for nothing").is_some());
+
+    // The key goes to whoever plays, wherever it was pressed.
+    assert_eq!(other.does("play-pause"), None);
+    while !matches!(music.next(), Tell::Press { id, press: Press::Pause } if id == "music") {}
+
+    // What is gone can't be heard, but its level is there when it is back.
+    drop(music);
+    town.until("the music has gone", |side| side.level("music").is_none());
+    let mut music = pc.other();
+    music.plays("music", SoundKind::Music, true);
+    music.until("the same level", |side| side.level("music") == Some(0.25));
+}
+
+#[test]
+fn speakers_are_chosen_and_the_usual_ones_come_back() {
+    let pc = Pc::new();
+    let mut other = pc.other();
+    let speakers = other.state().list.iter();
+    let mut speakers = speakers.filter(|thing| thing.id == "speakers");
+    let Takes::One(speakers) = speakers.next().unwrap().takes.clone() else {
+        panic!("there is something to choose from");
+    };
+    assert_eq!(speakers[0].id, "usual");
+    // A PC can be without any.
+    if let Some(one) = speakers.get(1) {
+        assert_eq!(other.does(&format!("speakers {}", one.id)), None);
+        other.until("the speakers", |side| {
+            side.state().mixer.speakers.as_ref() == Some(&one.name)
+        });
+    }
+    assert_eq!(other.does("speakers usual"), None);
+    other.until("the usual ones", |side| {
+        side.state().mixer.speakers.is_none()
+    });
+    assert!(other.does("speakers gone").is_some());
 }
 
 #[test]

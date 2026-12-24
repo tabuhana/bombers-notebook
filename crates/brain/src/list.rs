@@ -50,9 +50,34 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
 ];
 
 pub const QUIT: &str = "quit";
+/// One key does both.
+pub const PLAY_PAUSE: &str = "play-pause";
+pub const NEXT: &str = "next";
+pub const PREVIOUS: &str = "previous";
+
+/// What the brain does itself that is no setting.
+const OWN: &[(&str, &str, &str)] = &[
+    (PLAY_PAUSE, "Play or pause", "music song stop sound media"),
+    (NEXT, "Next song", "music skip track media"),
+    (PREVIOUS, "Previous song", "music back track media"),
+    (
+        QUIT,
+        "Quit Bombers",
+        "exit stop off close everything background",
+    ),
+];
+
+/// What there is to choose from right now.
+#[derive(Clone, Copy)]
+pub struct Here<'a> {
+    pub themes: &'a [Theme],
+    pub speakers: &'a [Choice],
+    /// What can be heard.
+    pub sounds: &'a [Choice],
+}
 
 /// For a look it is only what that look can do. With none open it is all there is.
-pub fn list(themes: &[Theme], look: Option<&Look>) -> Vec<Thing> {
+pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
     let looks = LOOKS.iter().filter_map(|(id, name, words, chooses)| {
         let offers = look.map(|look| look.can.get(*id));
         // It is on the list unless this look can't do it.
@@ -69,19 +94,26 @@ pub fn list(themes: &[Theme], look: Option<&Look>) -> Vec<Thing> {
                 false => Takes::Nothing,
                 true => Takes::One(choices(id, offers)),
             },
-            for_app: false,
+            of: Vec::new(),
         })
     });
-    let settings = settings::ALL.iter().map(|setting| thing(setting, themes));
-    let quit = Thing {
-        id: QUIT.into(),
-        name: "Quit Bombers".into(),
-        words: "exit stop off close everything background".into(),
+    let mut list: Vec<Thing> = looks.collect();
+    let apps = list.iter().find(|thing| thing.id == OPEN);
+    let apps = apps.map_or(&[][..], Thing::choices).to_vec();
+    list.extend(
+        settings::ALL
+            .iter()
+            .map(|setting| thing(setting, here, &apps)),
+    );
+    list.extend(OWN.iter().map(|(id, name, words)| Thing {
+        id: (*id).into(),
+        name: (*name).into(),
+        words: (*words).into(),
         by: By::Bombers,
         takes: Takes::Nothing,
-        for_app: false,
-    };
-    looks.chain(settings).chain([quit]).collect()
+        of: Vec::new(),
+    }));
+    list
 }
 
 fn choices(id: &str, offers: Option<&Vec<Choice>>) -> Vec<Choice> {
@@ -106,7 +138,7 @@ fn choices(id: &str, offers: Option<&Vec<Choice>>) -> Vec<Choice> {
         .collect()
 }
 
-fn thing(setting: &Setting, themes: &[Theme]) -> Thing {
+fn thing(setting: &Setting, here: Here, apps: &[Choice]) -> Thing {
     let takes = match setting.kind {
         Kind::Number(least, most) => Takes::Number { least, most },
         Kind::One(choices) => {
@@ -119,12 +151,16 @@ fn thing(setting: &Setting, themes: &[Theme]) -> Thing {
         }
         Kind::Theme => {
             let words = |theme: &Theme| if theme.is_light { "light" } else { "dark" };
-            let themes = themes.iter();
+            let themes = here.themes.iter();
             Takes::One(
                 themes
                     .map(|theme| Choice::new(&theme.id, &theme.name, words(theme)))
                     .collect(),
             )
+        }
+        Kind::Speakers => {
+            let usual = Choice::new(settings::USUAL, "The usual ones", "windows default");
+            Takes::One([&[usual], here.speakers].concat())
         }
     };
     Thing {
@@ -133,7 +169,11 @@ fn thing(setting: &Setting, themes: &[Theme]) -> Thing {
         words: setting.words.into(),
         by: By::Bombers,
         takes,
-        for_app: matches!(setting.kind, Kind::Theme),
+        of: match setting.id {
+            settings::THEME => apps.to_vec(),
+            settings::VOLUME | settings::MUTE => here.sounds.to_vec(),
+            _ => Vec::new(),
+        },
     }
 }
 
@@ -143,10 +183,18 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::Path;
 
+    fn here(themes: &[Theme]) -> Here<'_> {
+        Here {
+            themes,
+            speakers: &[],
+            sounds: &[],
+        }
+    }
+
     #[test]
     fn everything_is_typed_one_way_and_nothing_twice() {
         let (themes, _) = crate::themes::all(Path::new("no such folder"));
-        let list = list(&themes, None);
+        let list = list(here(&themes), None);
         let ids: BTreeSet<_> = list.iter().map(|thing| &thing.id).collect();
         assert_eq!(ids.len(), list.len());
         for thing in &list {
@@ -163,7 +211,7 @@ mod tests {
             Choice::new("gifts", "Gift ideas", ""),
         ];
         look.can.insert(OPEN.into(), offers);
-        let list = list(&[], Some(&look));
+        let list = list(here(&[]), Some(&look));
         let ids: Vec<_> = list.iter().filter(|thing| thing.by == By::Look).collect();
         assert_eq!(ids.len(), 1);
         let names: Vec<_> = ids[0].choices().iter().map(|choice| &choice.name).collect();

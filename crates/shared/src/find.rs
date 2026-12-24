@@ -211,7 +211,7 @@ mod tests {
                 true => Takes::Nothing,
                 false => Takes::One(choices),
             },
-            for_app: false,
+            of: Vec::new(),
         }
     }
 

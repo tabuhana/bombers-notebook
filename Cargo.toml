@@ -18,6 +18,8 @@ tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "rt", "sync", "time"] }
 toml = "1"
 tray-icon = "0.29"
+windows = "0.62"
+windows-core = "0.62"
 windows-registry = "0.101"
 windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
 winresource = "0.1"

@@ -6,14 +6,17 @@ use std::process::Child;
 
 use anyhow::{Context, Result};
 use shared::{
-    Ask, By, Chosen, Do, Home, Key, Look, SAME, SPEAKS, State, Tell, Theme, Thing, Wrong,
+    Ask, By, Choice, Chosen, Do, Home, Key, Look, Mixer, Press, SAME, SPEAKS, State, Tell, Theme,
+    Thing, Wrong,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::list::{QUIT, list};
+use crate::list::{Here, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, list};
+use crate::mixer::{Pressed, Sounds};
+use crate::play_key::Playing;
 use crate::settings::{self, Kind, Settings};
 use crate::startup::Startup;
-use crate::{open, themes};
+use crate::{open, speakers, themes};
 
 pub enum News {
     Came(u64, UnboundedSender<Tell>),
@@ -21,6 +24,10 @@ pub enum News {
     Left(u64),
     /// Something in the themes folder changed.
     Themes,
+    /// Some were plugged in or out.
+    Speakers,
+    /// By the keyboard.
+    Press(Press),
     /// By the icon.
     Open,
     Quit,
@@ -32,6 +39,10 @@ pub struct Room {
     settings: Settings,
     themes: Vec<Theme>,
     theme_troubles: Vec<String>,
+    sounds: Sounds,
+    speakers: Vec<Choice>,
+    /// What everyone knows of it.
+    mixer: Mixer,
     who: BTreeMap<u64, Who>,
     /// The look last used is the one that does what is asked elsewhere.
     in_use: Option<u64>,
@@ -42,6 +53,7 @@ pub struct Room {
     done: Vec<(u64, u64, Option<String>)>,
     changed: bool,
     themes_changed: bool,
+    speakers_changed: bool,
     startup: Option<Startup>,
     /// Started, and not here yet.
     window: Option<Child>,
@@ -69,6 +81,9 @@ impl Room {
             folder,
             themes,
             theme_troubles,
+            sounds: Sounds::default(),
+            speakers: speakers::all(),
+            mixer: Mixer::default(),
             who: BTreeMap::new(),
             in_use: None,
             waiting: BTreeMap::new(),
@@ -76,12 +91,14 @@ impl Room {
             done: Vec::new(),
             changed: false,
             themes_changed: false,
+            speakers_changed: false,
             startup: Startup::of(home)?,
             window: None,
             notice: None,
             is_quitting: false,
         };
         room.meet_windows();
+        room.mixer = room.mix();
         Ok(room)
     }
 
@@ -105,6 +122,12 @@ impl Room {
 
     pub fn has_icon(&self) -> bool {
         self.settings.is_on(settings::BACKGROUND)
+    }
+
+    /// For the play key. Only the user's own Bombers takes it.
+    pub fn playing(&self) -> Option<Playing> {
+        let playing = self.sounds.playing().map(Playing::of);
+        playing.filter(|_| self.home.is_the_usual())
     }
 
     /// Whether there is a reason to stay on.
@@ -177,6 +200,8 @@ impl Room {
             }
             News::Left(id) => self.leave(id),
             News::Themes => self.themes_changed = true,
+            News::Speakers => self.speakers_changed = true,
+            News::Press(press) => self.pass_press(self.sounds.press(press)),
             News::Open => self.notice = self.show(),
             News::Quit => self.quit(),
         }
@@ -188,6 +213,13 @@ impl Room {
         if std::mem::take(&mut self.themes_changed) {
             self.read_themes_again();
         }
+        if std::mem::take(&mut self.speakers_changed) {
+            let speakers = speakers::all();
+            if speakers != self.speakers {
+                self.speakers = speakers;
+                self.tell_lists();
+            }
+        }
         if self.changed {
             match self.settings.save() {
                 Ok(()) => self.changed = false,
@@ -197,6 +229,11 @@ impl Room {
             }
             let chosen = self.chosen();
             self.tell_all(|_| Tell::Chosen(chosen.clone()));
+        }
+        let mixer = self.mix();
+        if mixer != self.mixer {
+            self.mixer = mixer;
+            self.tell_all(|_| Tell::Mixer(self.mixer.clone()));
         }
         for (id, n, trouble) in std::mem::take(&mut self.done) {
             let trouble = trouble.or_else(|| unsaved.clone());
@@ -212,6 +249,11 @@ impl Room {
                     self.done.push((asker, n, trouble));
                 }
                 return;
+            }
+            Ask::Sounds(sounds) => {
+                let had = self.sounds.choices();
+                let presses = self.sounds.said(id, sounds);
+                return self.heard_of(&had, presses);
             }
             Ask::Do { n, what } => match self.does(id, n, &what) {
                 Some(trouble) => (n, trouble),
@@ -242,6 +284,7 @@ impl Room {
             list: self.list(id),
             chosen: self.chosen(),
             themes: self.themes.clone(),
+            mixer: self.mixer.clone(),
         };
         self.tell(id, Tell::State(state));
     }
@@ -258,6 +301,9 @@ impl Room {
         let why = "The window closed before it was done";
         let told = left.map(|(_, (asker, n))| (asker, n, Some(why.to_owned())));
         self.done.extend(told.filter(|(asker, ..)| *asker != id));
+        let had = self.sounds.choices();
+        let presses = self.sounds.left(id);
+        self.heard_of(&had, presses);
     }
 
     /// None when a look does it, and answers later.
@@ -281,8 +327,41 @@ impl Room {
                 self.quit();
                 Some(None)
             }
-            By::Bombers => Some(self.choose(what)),
+            By::Bombers => {
+                let press = match what.id.as_str() {
+                    PLAY_PAUSE => self.sounds.play_or_pause(),
+                    NEXT => self.sounds.press(Press::Next),
+                    PREVIOUS => self.sounds.press(Press::Previous),
+                    _ => return Some(self.choose(what)),
+                };
+                let is_nothing = press.is_none();
+                self.pass_press(press);
+                Some(is_nothing.then(|| "Nothing is playing that can do that".into()))
+            }
         }
+    }
+
+    fn pass_press(&self, press: Option<Pressed>) {
+        if let Some((who, id, press)) = press {
+            self.tell(who, Tell::Press { id, press });
+        }
+    }
+
+    fn heard_of(&self, had: &[Choice], presses: Vec<Pressed>) {
+        for press in presses {
+            self.pass_press(Some(press));
+        }
+        if self.sounds.choices() != had {
+            self.tell_lists();
+        }
+    }
+
+    fn mix(&self) -> Mixer {
+        let chosen = self.settings.speakers();
+        // Unplugged, they are still the ones chosen for when they are back.
+        let speakers = self.speakers.iter().find(|one| one.id == chosen);
+        let speakers = speakers.map(|one| one.name.clone());
+        self.sounds.mixer(&self.settings, speakers)
     }
 
     fn pass_on(&mut self, id: u64, n: u64, what: &Do) -> Option<Trouble> {
@@ -297,7 +376,7 @@ impl Room {
     }
 
     fn choose(&mut self, what: &Do) -> Trouble {
-        let setting = settings::ALL.iter().find(|setting| setting.id == what.id);
+        let setting = settings::find(&what.id);
         let (Some(setting), Some(with)) = (setting, what.with.as_deref()) else {
             return None;
         };
@@ -307,9 +386,9 @@ impl Room {
             return Some(format!("{why:#}"));
         }
         match (&setting.kind, what.for_app.as_deref()) {
-            (Kind::Theme, Some(app)) => {
-                self.settings
-                    .choose_for(app, (with != SAME).then_some(with));
+            (_, Some(one)) => {
+                let value = (with != SAME).then(|| setting.value(with));
+                self.settings.choose_for(setting.id, one, value.as_ref());
             }
             (Kind::Theme, None) => {
                 if let Some(theme) = self.themes.iter().find(|theme| theme.id == with) {
@@ -359,20 +438,27 @@ impl Room {
         (self.themes, self.theme_troubles) = (themes, troubles);
         let themes = self.themes.clone();
         self.tell_all(|_| Tell::Themes(themes.clone()));
-        let lists: BTreeMap<u64, Vec<Thing>> =
-            self.who.keys().map(|id| (*id, self.list(*id))).collect();
-        self.tell_all(|id| Tell::List(lists[&id].clone()));
+        self.tell_lists();
         // The one that is chosen may have gone, or come back.
         let chosen = self.chosen();
         self.tell_all(|_| Tell::Chosen(chosen.clone()));
         true
     }
 
+    fn tell_lists(&self) {
+        self.tell_all(|id| Tell::List(self.list(id)));
+    }
+
     // What is asked elsewhere is about the look in use.
     fn list(&self, id: u64) -> Vec<Thing> {
         let look = |id: &u64| self.who.get(id)?.look.as_ref();
         let look = look(&id).or_else(|| look(self.in_use.as_ref()?));
-        list(&self.themes, look)
+        let here = Here {
+            themes: &self.themes,
+            speakers: &self.speakers,
+            sounds: &self.sounds.choices(),
+        };
+        list(here, look)
     }
 
     fn chosen(&self) -> Chosen {

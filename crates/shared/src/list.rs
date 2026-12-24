@@ -13,8 +13,8 @@ pub struct Thing {
     pub words: String,
     pub by: By,
     pub takes: Takes,
-    /// Whether it can be done for one app instead of everything.
-    pub for_app: bool,
+    /// What it can be done for one of, instead of for everything.
+    pub of: Vec<Choice>,
 }
 
 /// Who does it. A look does its own things itself, without asking.
@@ -152,17 +152,17 @@ pub const SAME: &str = "same";
 impl Do {
     /// The same, with what was typed by its name turned into its id.
     pub fn named(self, list: &[Thing]) -> Self {
-        let id = |thing: &str, said: String| {
-            let thing = list.iter().find(|known| known.id == thing);
-            let choices = thing.map_or(&[][..], Thing::choices);
+        let thing = list.iter().find(|known| known.id == self.id);
+        let (choices, of) = thing.map_or((&[][..], &[][..]), |thing| (thing.choices(), &thing.of));
+        let named = |choices: &[Choice], said: String| {
             let is = |choice: &&Choice| choice.id == said;
             let by_id = choices.iter().find(is);
             let known = by_id.or_else(|| choices.iter().find(|choice| typed(&choice.name) == said));
             known.map_or(said.clone(), |choice| choice.id.clone())
         };
         Self {
-            with: self.with.map(|with| id(&self.id, with)),
-            for_app: self.for_app.map(|app| id(OPEN, app)),
+            with: self.with.map(|with| named(choices, with)),
+            for_app: self.for_app.map(|one| named(of, one)),
             id: self.id,
         }
     }
@@ -174,13 +174,12 @@ impl Do {
             find(&self.id).ok_or_else(|| Wrong::Unknown(format!("There is no {}", self.id)))?;
         let name = &thing.name;
         if let Some(app) = &self.for_app {
-            if !thing.for_app {
-                let why = format!("{name} is for everything, not for one app");
+            if thing.of.is_empty() {
+                let why = format!("{name} is for everything, not only for {app}");
                 return Err(Wrong::Other(why));
             }
-            let apps = find(OPEN).map_or(&[][..], Thing::choices);
-            if !apps.iter().any(|known| known.id == *app) {
-                return Err(Wrong::Other(format!("There is no app called {app}")));
+            if !thing.of.iter().any(|known| known.id == *app) {
+                return Err(Wrong::Other(format!("{name}: {app} isn't here")));
             }
             if self.with.as_deref() == Some(SAME) {
                 return Ok(thing);
@@ -235,16 +234,17 @@ mod tests {
 
     #[test]
     fn a_name_that_differs_from_its_id_finds_it() {
+        let gifts = || Choice::new("gifts", "Gift ideas", "");
         let thing = |id: &str, choice: Choice| Thing {
             id: id.into(),
             name: id.into(),
             words: String::new(),
             by: By::Look,
             takes: Takes::One(vec![choice]),
-            for_app: false,
+            of: vec![gifts()],
         };
         let list = [
-            thing(OPEN, Choice::new("gifts", "Gift ideas", "")),
+            thing(OPEN, gifts()),
             thing("theme", Choice::new("nord", "Nord", "")),
         ];
         let named = |line: &str| Do::read(line).unwrap().named(&list).to_string();
@@ -256,26 +256,26 @@ mod tests {
 
     #[test]
     fn only_what_can_be_done_passes() {
-        let thing = |id: &str, takes: Takes, for_app: bool| Thing {
+        let thing = |id: &str, takes: Takes, of: &[&str]| Thing {
             id: id.into(),
             name: id.into(),
             words: String::new(),
             by: By::Bombers,
             takes,
-            for_app,
+            of: of.iter().map(|id| Choice::new(id, id, "")).collect(),
         };
         let one = |id: &str| Takes::One(vec![Choice::new(id, id, "")]);
         let list = [
-            thing("home", Takes::Nothing, false),
-            thing("open", one("weather"), false),
-            thing("theme", one("nord"), true),
+            thing("home", Takes::Nothing, &[]),
+            thing("open", one("weather"), &[]),
+            thing("theme", one("nord"), &["weather"]),
             thing(
                 "corners",
                 Takes::Number {
                     least: 0.0,
                     most: 20.0,
                 },
-                false,
+                &[],
             ),
         ];
         let check = |line: &str| {

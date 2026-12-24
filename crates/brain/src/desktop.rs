@@ -20,6 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SM_CXSMICON, SM_CYSMICON, TranslateMessage, WM_APP,
 };
 
+use crate::play_key::{PlayKey, Playing};
 use crate::room::News;
 
 const OPEN: &str = "open";
@@ -29,6 +30,7 @@ const BOMB: u16 = 1;
 
 enum Order {
     Icon(bool),
+    Playing(Option<Playing>),
     Notice(String),
     End,
 }
@@ -42,6 +44,10 @@ pub struct Desktop {
 impl Desktop {
     pub fn icon(&self, is_shown: bool) {
         self.order(Order::Icon(is_shown));
+    }
+
+    pub fn playing(&self, playing: Option<Playing>) {
+        self.order(Order::Playing(playing));
     }
 
     pub fn notice(&self, words: String) {
@@ -63,6 +69,10 @@ impl Desktop {
 pub struct Here {
     orders: Receiver<Order>,
     icon: Option<TrayIcon>,
+    news: UnboundedSender<News>,
+    /// Made the first time something plays.
+    key: Option<PlayKey>,
+    playing: Option<Playing>,
 }
 
 pub fn desktop(news: UnboundedSender<News>) -> (Desktop, Here) {
@@ -75,7 +85,7 @@ pub fn desktop(news: UnboundedSender<News>) -> (Desktop, Here) {
         PeekMessageW(&mut message, null_mut(), 0, 0, PM_NOREMOVE);
         GetCurrentThreadId()
     };
-    let menu = news.clone();
+    let (menu, here) = (news.clone(), news.clone());
     MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         let news = match event.id.as_ref() {
             OPEN => News::Open,
@@ -99,7 +109,14 @@ pub fn desktop(news: UnboundedSender<News>) -> (Desktop, Here) {
         thread,
         orders: say,
     };
-    (desktop, Here { orders, icon: None })
+    let here = Here {
+        orders,
+        icon: None,
+        news: here,
+        key: None,
+        playing: None,
+    };
+    (desktop, here)
 }
 
 impl Here {
@@ -113,6 +130,7 @@ impl Here {
                     // Without it Bombers still runs, and opening it again brings the window.
                     Order::Icon(true) if self.icon.is_none() => self.icon = icon().ok(),
                     Order::Icon(true) => {}
+                    Order::Playing(playing) => self.play(playing),
                     Order::Notice(words) => notice(&words),
                     Order::End => return,
                 }
@@ -127,6 +145,23 @@ impl Here {
                 DispatchMessageW(&message);
             }
         }
+    }
+}
+
+impl Here {
+    // Without the key everything still plays, and the window has buttons for it.
+    fn play(&mut self, playing: Option<Playing>) {
+        if playing == self.playing {
+            return;
+        }
+        if self.key.is_none() {
+            let news = self.news.clone();
+            self.key = PlayKey::new(move |press| drop(news.send(News::Press(press)))).ok();
+        }
+        if let Some(key) = &self.key {
+            let _ = key.show(playing.as_ref());
+        }
+        self.playing = playing;
     }
 }
 
