@@ -2,16 +2,18 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Child;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use shared::{
     Ask, By, Chosen, Do, Home, Key, Look, SAME, SPEAKS, State, Tell, Theme, Thing, Wrong,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::list::list;
+use crate::list::{QUIT, list};
 use crate::settings::{self, Kind, Settings};
-use crate::themes;
+use crate::startup::Startup;
+use crate::{open, themes};
 
 pub enum News {
     Came(u64, UnboundedSender<Tell>),
@@ -19,15 +21,19 @@ pub enum News {
     Left(u64),
     /// Something in the themes folder changed.
     Themes,
+    /// By the icon.
+    Open,
+    Quit,
 }
 
 pub struct Room {
+    home: Home,
     folder: PathBuf,
     settings: Settings,
     themes: Vec<Theme>,
     theme_troubles: Vec<String>,
     who: BTreeMap<u64, Who>,
-    /// The look last used is the one that does what is typed.
+    /// The look last used is the one that does what is asked elsewhere.
     in_use: Option<u64>,
     /// What a look was told to do, and who is waiting to hear of it, with their number.
     waiting: BTreeMap<u64, (u64, u64)>,
@@ -36,11 +42,18 @@ pub struct Room {
     done: Vec<(u64, u64, Option<String>)>,
     changed: bool,
     themes_changed: bool,
-    is_off: bool,
+    startup: Option<Startup>,
+    /// Started, and not here yet.
+    window: Option<Child>,
+    /// What nobody is there to hear.
+    notice: Trouble,
+    is_quitting: bool,
 }
 
 struct Who {
     tell: UnboundedSender<Tell>,
+    /// Knows everything so far. Before that, news of a change would come first.
+    is_greeted: bool,
     look: Option<Look>,
 }
 
@@ -50,8 +63,9 @@ impl Room {
     pub fn open(home: &Home) -> Result<Self> {
         let folder = home.folder.join("themes");
         let (themes, theme_troubles) = themes::all(&folder);
-        Ok(Self {
+        let mut room = Self {
             settings: Settings::open(&home.folder)?,
+            home: home.clone(),
             folder,
             themes,
             theme_troubles,
@@ -62,26 +76,98 @@ impl Room {
             done: Vec::new(),
             changed: false,
             themes_changed: false,
-            is_off: false,
-        })
+            startup: Startup::of(home)?,
+            window: None,
+            notice: None,
+            is_quitting: false,
+        };
+        room.meet_windows();
+        Ok(room)
+    }
+
+    // The program can have moved since, or been turned off in Windows' own settings.
+    fn meet_windows(&mut self) {
+        let is_on = self.settings.is_on(settings::STARTUP);
+        let Some(startup) = self.startup.as_ref().filter(|_| is_on) else {
+            return;
+        };
+        if startup.is_off_in_windows() {
+            self.settings.turn_off(settings::STARTUP);
+            self.changed = true;
+        } else {
+            self.notice = startup.turn_on().err().map(|why| format!("{why:#}"));
+        }
     }
 
     pub fn themes_folder(&self) -> &Path {
         &self.folder
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.who.is_empty()
+    pub fn has_icon(&self) -> bool {
+        self.settings.is_on(settings::BACKGROUND)
+    }
+
+    /// Whether there is a reason to stay on.
+    pub fn is_needed(&mut self) -> bool {
+        !self.who.is_empty() || self.has_icon() || self.is_window_coming()
+    }
+
+    pub fn is_quitting(&self) -> bool {
+        self.is_quitting
     }
 
     pub fn is_off(&self) -> bool {
-        self.is_off
+        self.is_quitting && !self.has_look()
+    }
+
+    pub fn notice(&mut self) -> Trouble {
+        self.notice.take()
+    }
+
+    fn has_look(&self) -> bool {
+        self.who.values().any(|who| who.look.is_some())
+    }
+
+    fn is_window_coming(&mut self) -> bool {
+        let window = self.window.as_mut();
+        window.is_some_and(|window| matches!(window.try_wait(), Ok(None)))
+    }
+
+    fn show(&mut self) -> Trouble {
+        if let Some(look) = self.in_use {
+            self.tell(look, Tell::Show);
+            return None;
+        }
+        if self.is_window_coming() {
+            return None;
+        }
+        match open::look(&self.home) {
+            Ok(window) => {
+                self.window = Some(window);
+                None
+            }
+            Err(why) => Some(format!("{why:#}")),
+        }
+    }
+
+    fn quit(&mut self) {
+        self.is_quitting = true;
+        // It would only start the brain again.
+        if let Some(mut coming) = self.window.take() {
+            let _ = coming.kill();
+        }
+        self.tell_all(|_| Tell::Quit);
     }
 
     pub fn hear(&mut self, news: News) {
         match news {
             News::Came(id, tell) => {
-                self.who.insert(id, Who { tell, look: None });
+                let who = Who {
+                    tell,
+                    is_greeted: false,
+                    look: None,
+                };
+                self.who.insert(id, who);
             }
             News::Said(id, ask) => {
                 self.answer(id, ask);
@@ -91,6 +177,8 @@ impl Room {
             }
             News::Left(id) => self.leave(id),
             News::Themes => self.themes_changed = true,
+            News::Open => self.notice = self.show(),
+            News::Quit => self.quit(),
         }
     }
 
@@ -130,12 +218,7 @@ impl Room {
                 None => return,
             },
             Ask::Key { n, what, key } => (n, self.give_key(id, &what, key.as_ref())),
-            Ask::Off { n } => {
-                let is_open = self.who.values().any(|who| who.look.is_some());
-                self.is_off = !is_open;
-                let trouble = "Bombers' window is open. Close it first";
-                (n, is_open.then(|| trouble.to_owned()))
-            }
+            Ask::Show { n } => (n, self.show()),
         };
         self.done.push((id, n, trouble));
     }
@@ -149,9 +232,11 @@ impl Room {
         let is_look = look.is_some();
         if let Some(who) = self.who.get_mut(&id) {
             who.look = look;
+            who.is_greeted = true;
         }
         if is_look {
             self.in_use = Some(id);
+            self.window = None;
         }
         let state = State {
             list: self.list(id),
@@ -192,10 +277,11 @@ impl Room {
         };
         match thing.by {
             By::Look => self.pass_on(id, n, what),
-            By::Bombers => {
-                self.choose(what);
+            By::Bombers if what.id == QUIT => {
+                self.quit();
                 Some(None)
             }
+            By::Bombers => Some(self.choose(what)),
         }
     }
 
@@ -210,11 +296,16 @@ impl Room {
         None
     }
 
-    fn choose(&mut self, what: &Do) {
+    fn choose(&mut self, what: &Do) -> Trouble {
         let setting = settings::ALL.iter().find(|setting| setting.id == what.id);
         let (Some(setting), Some(with)) = (setting, what.with.as_deref()) else {
-            return;
+            return None;
         };
+        if setting.id == settings::STARTUP
+            && let Err(why) = self.start_with_windows(with == settings::ON)
+        {
+            return Some(format!("{why:#}"));
+        }
         match (&setting.kind, what.for_app.as_deref()) {
             (Kind::Theme, Some(app)) => {
                 self.settings
@@ -228,6 +319,17 @@ impl Room {
             _ => self.settings.choose(setting, &setting.value(with)),
         }
         self.changed = true;
+        None
+    }
+
+    fn start_with_windows(&self, is_on: bool) -> Result<()> {
+        let startup = self.startup.as_ref();
+        let startup = startup.context("Only your own Bombers can start with Windows")?;
+        if is_on {
+            startup.turn_on()
+        } else {
+            startup.turn_off()
+        }
     }
 
     fn give_key(&mut self, id: u64, what: &Do, key: Option<&Key>) -> Trouble {
@@ -266,7 +368,7 @@ impl Room {
         true
     }
 
-    // What is typed is about the look in use.
+    // What is asked elsewhere is about the look in use.
     fn list(&self, id: u64) -> Vec<Thing> {
         let look = |id: &u64| self.who.get(id)?.look.as_ref();
         let look = look(&id).or_else(|| look(self.in_use.as_ref()?));
@@ -285,8 +387,45 @@ impl Room {
     }
 
     fn tell_all(&self, tell: impl Fn(u64) -> Tell) {
-        for id in self.who.keys() {
+        for (id, _) in self.who.iter().filter(|(_, who)| who.is_greeted) {
             self.tell(*id, tell(*id));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::mpsc::unbounded_channel;
+
+    #[test]
+    fn the_first_thing_anyone_hears_is_everything() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut room = Room::open(&Home::new(folder.path().into()).unwrap()).unwrap();
+        let (one, _heard) = unbounded_channel();
+        let (two, mut hears) = unbounded_channel();
+        room.hear(News::Came(1, one));
+        room.hear(News::Came(2, two));
+        let what = Do::new("corners").with("3");
+        room.hear(News::Said(1, Ask::Do { n: 1, what }));
+        room.settle();
+        let (speaks, look) = (SPEAKS, None);
+        room.hear(News::Said(2, Ask::Hello { speaks, look }));
+        assert!(matches!(hears.try_recv(), Ok(Tell::State(_))));
+    }
+
+    #[test]
+    fn with_nobody_there_it_stays_only_in_the_background() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut room = Room::open(&Home::new(folder.path().into()).unwrap()).unwrap();
+        assert!(room.has_icon() && room.is_needed());
+
+        let (tell, _told) = unbounded_channel();
+        room.hear(News::Came(1, tell));
+        let what = Do::new("background").with("off");
+        room.hear(News::Said(1, Ask::Do { n: 1, what }));
+        assert!(!room.has_icon() && room.is_needed());
+        room.hear(News::Left(1));
+        assert!(!room.is_needed());
     }
 }

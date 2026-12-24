@@ -13,16 +13,22 @@ pub struct Home {
     pub folder: PathBuf,
 }
 
+fn usual() -> Option<PathBuf> {
+    Some(std::env::home_dir()?.join(".config").join("bombers"))
+}
+
 impl Home {
     pub fn find() -> Result<Self> {
         let folder = match std::env::var_os(FOLDER) {
             Some(folder) => PathBuf::from(folder),
-            None => std::env::home_dir()
-                .context("this computer has no home folder")?
-                .join(".config")
-                .join("bombers"),
+            None => usual().context("this computer has no home folder")?,
         };
         Self::new(folder)
+    }
+
+    /// The user's own, and not one made for a test.
+    pub fn is_the_usual(&self) -> bool {
+        usual().is_some_and(|usual| usual == self.folder)
     }
 
     pub fn new(folder: PathBuf) -> Result<Self> {

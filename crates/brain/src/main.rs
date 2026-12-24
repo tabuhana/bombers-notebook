@@ -1,24 +1,21 @@
+// No terminal comes along with it.
+#![windows_subsystem = "windows"]
+
 use std::process::ExitCode;
 
-use bombers_brain::{command, stay};
-use shared::Home;
+use bombers_brain::{STARTUP, desktop, open, stay};
+use shared::{Home, STAY};
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> ExitCode {
-    let typed: Vec<String> = std::env::args().skip(1).collect();
-    let done = match Home::find() {
-        Err(why) => Err(why),
-        Ok(home) if typed == ["stay"] => return stay::stay(&home).await,
-        Ok(home) => command::run(&home, &typed).await,
-    };
-    match done {
-        Ok(said) => {
-            print!("{said}");
-            ExitCode::SUCCESS
-        }
-        Err(why) => {
-            eprintln!("{why:#}");
-            ExitCode::FAILURE
-        }
-    }
+fn main() -> ExitCode {
+    let asked = std::env::args().nth(1);
+    let done = Home::find().and_then(|home| match asked.as_deref() {
+        Some(STAY) => Ok(stay::stay(&home)),
+        Some(STARTUP) => open::with_windows(&home),
+        _ => open::window(&home),
+    });
+    done.unwrap_or_else(|why| {
+        // Nothing of Bombers is on the screen that could say it.
+        desktop::notice(&format!("{why:#}"));
+        ExitCode::FAILURE
+    })
 }

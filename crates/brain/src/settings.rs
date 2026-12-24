@@ -40,6 +40,12 @@ struct Each<T> {
     terminal: T,
 }
 
+/// Whether it stays on, with its icon by the clock, once the window is closed.
+pub const BACKGROUND: &str = "background";
+/// Whether it starts with Windows.
+pub const STARTUP: &str = "startup";
+pub const ON: &str = "on";
+const OFF: &str = "off";
 const ITEMS: &str = "items";
 const GLASS: &str = "glass";
 const FROST: &str = "frost";
@@ -139,7 +145,30 @@ pub const ALL: &[Setting] = &[
         ]),
         starts: Starts::Word("inside"),
     },
+    Setting {
+        id: "view",
+        name: "Home view",
+        words: "board room town",
+        kind: Kind::One(&[("flat", "Flat", "2d"), ("3d", "3D", "tiles turn")]),
+        starts: Starts::Word("flat"),
+    },
+    Setting {
+        id: BACKGROUND,
+        name: "Run in the background",
+        words: "keep running stay on icon clock tray closed",
+        kind: ON_OR_OFF,
+        starts: Starts::Word(ON),
+    },
+    Setting {
+        id: STARTUP,
+        name: "Start with Windows",
+        words: "startup boot login computer turns on",
+        kind: ON_OR_OFF,
+        starts: Starts::Word(OFF),
+    },
 ];
+
+const ON_OR_OFF: Kind = Kind::One(&[(ON, "On", "yes"), (OFF, "Off", "no")]);
 
 impl<T: Copy> Each<T> {
     fn of(&self, material: &str) -> T {
@@ -333,6 +362,14 @@ impl Settings {
     pub fn give_key(&mut self, what: &Do, key: Option<&Key>) {
         let key = key.map(ToString::to_string).unwrap_or_default();
         self.put_or_take(KEYS, &what.to_string(), Some(&key));
+    }
+
+    pub fn is_on(&self, id: &str) -> bool {
+        self.word(id) == ON
+    }
+
+    pub fn turn_off(&mut self, id: &str) {
+        self.put(None, id, &Value::Word(OFF.into()));
     }
 
     fn word(&self, id: &str) -> String {

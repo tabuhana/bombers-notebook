@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Choice, Do, Key, Theme, Thing};
 
 /// Goes up when a message changes in a way the other side can't read.
-pub const SPEAKS: u32 = 1;
+pub const SPEAKS: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -19,8 +19,8 @@ pub enum Ask {
     Do { n: u64, what: Do },
     /// Gives something a key, or takes its key away.
     Key { n: u64, what: Do, key: Option<Key> },
-    /// Stops the brain.
-    Off { n: u64 },
+    /// Brings the window to the front, or opens it.
+    Show { n: u64 },
     /// A look's answer to a `Do` it was told.
     Done { n: u64, trouble: Option<String> },
 }
@@ -33,7 +33,11 @@ pub enum Tell {
     List(Vec<Thing>),
     Chosen(Chosen),
     Themes(Vec<Theme>),
-    /// For a look: something of its own to do, which was typed somewhere else.
+    /// For a look: come to the front.
+    Show,
+    /// Bombers stops, and nobody starts it again. A look closes, and the brain waits for that.
+    Quit,
+    /// For a look: something of its own to do, which was asked somewhere else.
     Do {
         n: u64,
         what: Do,

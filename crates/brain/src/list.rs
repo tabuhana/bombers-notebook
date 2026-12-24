@@ -36,8 +36,15 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
         "window full screen big restore",
         false,
     ),
-    ("quit", "Close Bombers", "window exit stop", false),
+    (
+        "close-window",
+        "Close the window",
+        "exit leave background",
+        false,
+    ),
 ];
+
+pub const QUIT: &str = "quit";
 
 /// For a look it is only what that look can do. With none open it is all there is.
 pub fn list(themes: &[Theme], look: Option<&Look>) -> Vec<Thing> {
@@ -61,7 +68,15 @@ pub fn list(themes: &[Theme], look: Option<&Look>) -> Vec<Thing> {
         })
     });
     let settings = settings::ALL.iter().map(|setting| thing(setting, themes));
-    looks.chain(settings).collect()
+    let quit = Thing {
+        id: QUIT.into(),
+        name: "Quit Bombers".into(),
+        words: "exit stop off close everything background".into(),
+        by: By::Bombers,
+        takes: Takes::Nothing,
+        for_app: false,
+    };
+    looks.chain(settings).chain([quit]).collect()
 }
 
 fn choices(id: &str, offers: Option<&Vec<Choice>>) -> Vec<Choice> {
@@ -132,9 +147,6 @@ mod tests {
         for thing in &list {
             assert_eq!(thing.id, shared::typed(&thing.id));
             assert!(!thing.words.is_empty(), "{}", thing.id);
-        }
-        for taken in crate::command::OWN {
-            assert!(!ids.iter().any(|id| id == taken), "{taken}");
         }
     }
 

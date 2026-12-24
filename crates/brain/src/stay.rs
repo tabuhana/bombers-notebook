@@ -1,5 +1,5 @@
-//! The brain while it is on. Whoever needs it starts it, and it leaves by itself once
-//! nobody has talked to it for a while.
+//! The brain while it is on. Whoever needs it starts it, and with the background off it
+//! leaves by itself once nobody has talked to it for a while.
 
 use std::io::Write;
 use std::path::Path;
@@ -9,23 +9,39 @@ use std::time::Duration;
 use anyhow::Result;
 use notify::{RecursiveMode, Watcher};
 use shared::{BEGAN, Home, Line};
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
+use crate::desktop::{Desktop, desktop};
 use crate::room::{News, Room};
 
 const ALONE: Duration = Duration::from_secs(10);
 const LAST_WORDS: Duration = Duration::from_secs(1);
+/// For a window to close.
+const QUITS_WITHIN: Duration = Duration::from_secs(5);
 
-pub async fn stay(home: &Home) -> ExitCode {
-    match on(home).await {
-        Ok(()) => ExitCode::SUCCESS,
+/// Windows wants the icon on the thread the program began with, so the brain has its own.
+pub fn stay(home: &Home) -> ExitCode {
+    let (say, news) = unbounded_channel();
+    let (desktop, here) = desktop(say.clone());
+    let home = home.clone();
+    let brain = std::thread::spawn(move || {
+        let mut runtime = tokio::runtime::Builder::new_current_thread();
+        let on = async { on(&home, say, news, &desktop).await };
+        let done = runtime.enable_all().build().map_err(Into::into);
+        let done = done.and_then(|runtime| runtime.block_on(on));
         // Whoever started it is still reading, if it never got as far as being on.
-        Err(why) => {
+        if let Err(why) = &done {
             let _ = tell(&format!("{why:#}"));
-            ExitCode::FAILURE
         }
+        desktop.end();
+        done.is_ok()
+    });
+    here.stay();
+    match brain.join() {
+        Ok(true) => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
     }
 }
 
@@ -35,7 +51,12 @@ fn tell(line: &str) -> Result<()> {
     Ok(out.flush()?)
 }
 
-async fn on(home: &Home) -> Result<()> {
+async fn on(
+    home: &Home,
+    say: UnboundedSender<News>,
+    mut news: UnboundedReceiver<News>,
+    desktop: &Desktop,
+) -> Result<()> {
     let Some(claim) = home.claim()? else {
         return tell(BEGAN);
     };
@@ -43,12 +64,16 @@ async fn on(home: &Home) -> Result<()> {
     let mut room = Room::open(home)?;
     tell(BEGAN)?;
 
-    let (say, mut news) = unbounded_channel();
     // It stops watching when this is dropped.
     let _watch = watch(room.themes_folder(), say.clone());
     let mut talks = JoinSet::new();
     let mut next = 0;
     while !room.is_off() {
+        desktop.icon(room.has_icon());
+        if let Some(words) = room.notice() {
+            desktop.notice(words);
+        }
+        let is_needed = room.is_needed();
         tokio::select! {
             came = shared::accept(&door) => {
                 next += 1;
@@ -62,7 +87,8 @@ async fn on(home: &Home) -> Result<()> {
                 room.settle();
             }
             Some(_) = talks.join_next() => {}
-            () = sleep(ALONE), if room.is_empty() => break,
+            () = sleep(QUITS_WITHIN), if room.is_quitting() => break,
+            () = sleep(ALONE), if !is_needed => break,
         }
     }
     // Hanging up is what ends each talk, after its last words.

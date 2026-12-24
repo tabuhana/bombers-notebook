@@ -1,7 +1,7 @@
-//! The real `bomb`, a brain it started, and windows that aren't real.
+//! The real program, a brain it started, and windows that aren't real.
 
-use std::path::Path;
-use std::process::{Command, Output};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -9,36 +9,42 @@ use std::time::{Duration, Instant};
 use shared::{Ask, Choice, Do, Heard, Home, Look, OPEN, State, Talk, Tell};
 use tempfile::TempDir;
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_bomb");
+const PROGRAM: &str = env!("CARGO_BIN_EXE_bombers");
 const WAIT: Duration = Duration::from_secs(10);
 
 struct Pc(TempDir);
 
 impl Pc {
     fn new() -> Self {
-        Self(tempfile::tempdir().unwrap())
+        let pc = Self(tempfile::tempdir().unwrap());
+        // Otherwise each test has an icon by the clock.
+        std::fs::write(pc.file("settings.toml"), "background = 'off'").unwrap();
+        pc
     }
 
-    fn run(&self, line: &str) -> Output {
-        let mut bomb = Command::new(PROGRAM);
-        bomb.args(line.split_whitespace());
-        bomb.env(shared::FOLDER, self.0.path()).output().unwrap()
+    fn file(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
     }
 
-    fn says(&self, line: &str) -> String {
-        let done = self.run(line);
-        let error = String::from_utf8_lossy(&done.stderr);
-        assert!(done.status.success() && error.is_empty(), "{line}: {error}");
-        String::from_utf8(done.stdout).unwrap()
+    fn home(&self) -> Home {
+        Home::new(self.0.path().into()).unwrap()
     }
 
-    fn fails(&self, line: &str) -> String {
-        let done = self.run(line);
-        assert!(!done.status.success(), "{line}");
-        String::from_utf8(done.stderr).unwrap()
+    fn talk(&self, look: Option<Look>) -> Side {
+        let (say, heard) = channel();
+        let tell = move |news| drop(say.send(news));
+        let talk = Talk::open(self.home(), Path::new(PROGRAM), look, tell).unwrap();
+        let mut side = Side {
+            talk,
+            heard,
+            state: None,
+            last: 0,
+        };
+        side.until("the state", |side| side.state.is_some());
+        side
     }
 
-    fn window(&self) -> Window {
+    fn window(&self) -> Side {
         let mut look = Look::default();
         let opens = vec![
             Choice::new("weather", "Weather", ""),
@@ -46,40 +52,52 @@ impl Pc {
         ];
         look.can.insert(OPEN.into(), opens);
         look.can.insert("home".into(), Vec::new());
-        let home = Home::new(self.0.path().into()).unwrap();
-        let (say, heard) = channel();
-        let tell = move |news| drop(say.send(news));
-        let talk = Talk::open(home, Path::new(PROGRAM), look, tell).unwrap();
-        let mut window = Window {
-            talk,
-            heard,
-            state: None,
-        };
-        window.until("the state", |window| window.state.is_some());
-        window
+        look.can.insert("close-window".into(), Vec::new());
+        self.talk(Some(look))
+    }
+
+    /// Something without a look, such as an AI.
+    fn other(&self) -> Side {
+        self.talk(None)
+    }
+
+    fn quit(&self) {
+        assert_eq!(self.other().does("quit"), None);
+        wait("the brain has gone", || {
+            self.home().claim().unwrap().is_some()
+        });
     }
 }
 
 impl Drop for Pc {
     fn drop(&mut self) {
-        // The brain has the folder open, and the last window may only just have gone.
-        let began = Instant::now();
-        while !self.run("off").status.success() && began.elapsed() < WAIT {
-            sleep(Duration::from_millis(50));
+        // It has the folder open.
+        if !std::thread::panicking() {
+            self.quit();
         }
     }
 }
 
-struct Window {
+fn wait(what: &str, is: impl Fn() -> bool) {
+    let began = Instant::now();
+    while !is() {
+        assert!(began.elapsed() < WAIT, "{what}");
+        sleep(Duration::from_millis(20));
+    }
+}
+
+struct Side {
     talk: Talk,
     heard: Receiver<Heard>,
     state: Option<State>,
+    last: u64,
 }
 
-impl Window {
+impl Side {
     fn next(&mut self) -> Tell {
-        let Heard::Tell(tell) = self.heard.recv_timeout(WAIT).expect("something is said") else {
-            panic!("the brain stopped");
+        let tell = match self.heard.recv_timeout(WAIT).expect("something is said") {
+            Heard::Tell(tell) => tell,
+            Heard::Lost(why) => panic!("{why}"),
         };
         let state = self.state.as_mut();
         match (&tell, state) {
@@ -100,9 +118,12 @@ impl Window {
         }
     }
 
-    fn theme(&self) -> &str {
-        let state = self.state.as_ref().unwrap();
-        state.chosen.word("theme").unwrap()
+    fn state(&self) -> &State {
+        self.state.as_ref().unwrap()
+    }
+
+    fn word(&self, id: &str) -> &str {
+        self.state().chosen.word(id).unwrap()
     }
 
     fn done(&mut self, wanted: u64) -> Option<String> {
@@ -114,32 +135,55 @@ impl Window {
             }
         }
     }
+
+    fn does(&mut self, line: &str) -> Option<String> {
+        self.last += 1;
+        let (n, what) = (self.last, Do::read(line).unwrap());
+        self.talk.say(Ask::Do { n, what });
+        self.done(n)
+    }
+
+    fn gives_key(&mut self, line: &str, key: &str) -> Option<String> {
+        self.last += 1;
+        let (n, what) = (self.last, Do::read(line).unwrap());
+        let key = Some(key.parse().unwrap());
+        self.talk.say(Ask::Key { n, what, key });
+        self.done(n)
+    }
+
+    fn key_of(&self, line: &str) -> Option<String> {
+        let key = self.state().chosen.key_of(&Do::read(line).unwrap());
+        key.map(ToString::to_string)
+    }
+
+    fn has_theme(&self, id: &str) -> bool {
+        self.state().themes.iter().any(|theme| theme.id == id)
+    }
 }
 
 #[test]
-fn a_typed_theme_shows_in_every_window_and_a_picked_one_in_the_terminal() {
+fn what_one_chooses_shows_everywhere() {
     let pc = Pc::new();
-    let (mut one, mut two) = (pc.window(), pc.window());
+    let (mut one, mut two, mut other) = (pc.window(), pc.window(), pc.other());
 
-    assert_eq!(pc.says("theme Tokyo Night"), "Theme: Tokyo Night\n");
-    one.until("the typed theme", |window| window.theme() == "tokyo-night");
-    two.until("the typed theme", |window| window.theme() == "tokyo-night");
+    assert_eq!(other.does("theme Tokyo Night"), None);
+    one.until("its theme", |side| side.word("theme") == "tokyo-night");
+    two.until("its theme", |side| side.word("theme") == "tokyo-night");
 
-    let what = Do::new("theme").with("nord");
-    one.talk.say(Ask::Do { n: 7, what });
-    assert_eq!(one.done(7), None);
-    two.until("the picked theme", |window| window.theme() == "nord");
-    assert!(pc.says("theme").contains("* nord"));
+    assert_eq!(one.does("theme nord"), None);
+    two.until("the window's theme", |side| side.word("theme") == "nord");
+    other.until("the window's theme", |side| side.word("theme") == "nord");
 }
 
 #[test]
 fn what_a_window_does_is_done_by_the_window() {
     let pc = Pc::new();
-    assert!(pc.fails("home").contains("isn't open"));
+    let trouble = pc.other().does("home").unwrap();
+    assert!(trouble.contains("isn't open"), "{trouble}");
 
     let mut window = pc.window();
     std::thread::scope(|scope| {
-        let typed = scope.spawn(|| pc.says("open gift ideas"));
+        let asked = scope.spawn(|| pc.other().does("open gift ideas"));
         let n = loop {
             if let Tell::Do { n, what } = window.next() {
                 assert_eq!(what, Do::new("open").with("gifts"));
@@ -147,7 +191,7 @@ fn what_a_window_does_is_done_by_the_window() {
             }
         };
         window.talk.say(Ask::Done { n, trouble: None });
-        typed.join().unwrap();
+        assert_eq!(asked.join().unwrap(), None);
     });
 }
 
@@ -156,84 +200,82 @@ fn a_window_that_closes_halfway_leaves_nobody_waiting() {
     let pc = Pc::new();
     let mut window = pc.window();
     std::thread::scope(|scope| {
-        let typed = scope.spawn(|| pc.fails("home"));
+        let asked = scope.spawn(|| pc.other().does("home").unwrap());
         while !matches!(window.next(), Tell::Do { .. }) {}
         drop(window);
-        assert!(typed.join().unwrap().contains("closed"));
+        assert!(asked.join().unwrap().contains("closed"));
     });
 }
 
 #[test]
 fn it_is_still_there_after_the_brain_stopped() {
     let pc = Pc::new();
-    pc.says("theme nord");
-    pc.says("items terminal");
-    pc.says("corners 3");
-    pc.says("theme white for weather");
-    pc.says("key open weather alt-e");
-    pc.says("off");
+    let mut before = pc.other();
+    for line in [
+        "theme nord",
+        "items terminal",
+        "corners 3",
+        "theme white for weather",
+        "view 3d",
+    ] {
+        assert_eq!(before.does(line), None, "{line}");
+    }
+    assert_eq!(before.gives_key("open weather", "alt-e"), None);
+    let chosen = before.state().chosen.clone();
+    drop(before);
+    pc.quit();
 
-    assert!(pc.says("theme").contains("* nord"));
-    assert!(pc.says("theme").contains("white for weather"));
-    assert_eq!(pc.says("corners"), "Corners: 3, from 0 to 20\n");
-    assert_eq!(pc.says("key open weather"), "open weather: Alt+E\n");
-    pc.says("theme same for weather");
-    assert!(!pc.says("theme").contains("for weather"));
+    let mut after = pc.other();
+    assert_eq!(after.state().chosen, chosen);
+    assert_eq!(after.word("theme"), "nord");
+    assert_eq!(after.word("view"), "3d");
+    assert_eq!(chosen.number("corners"), Some(3.0));
+    assert_eq!(chosen.themes["weather"], "white");
+    assert_eq!(after.key_of("open weather").unwrap(), "alt-e");
+    assert_eq!(after.does("theme same for weather"), None);
+    assert!(after.state().chosen.themes.is_empty());
 }
 
 #[test]
-fn a_wrong_word_does_nothing_and_shows_the_closest() {
+fn a_wrong_word_does_nothing_and_says_so() {
     let pc = Pc::new();
-    pc.says("theme nord");
-    assert!(pc.fails("theme nrd").contains("theme nord"));
-    assert!(pc.fails("tokyo").contains("theme tokyo-night"));
-    assert!(pc.fails("corners 99").contains("from 0 to 20"));
-    assert!(pc.fails("key home alt-w").contains("close"));
-    assert!(pc.fails("key home w").contains("typing"));
-    assert!(pc.says("theme").contains("* nord"));
+    let mut other = pc.other();
+    assert_eq!(other.does("theme nord"), None);
+    for (line, why) in [
+        ("theme nrd", "nrd"),
+        ("tokyo", "tokyo"),
+        ("corners 99", "from 0 to 20"),
+    ] {
+        let trouble = other.does(line).unwrap();
+        assert!(trouble.contains(why), "{line}: {trouble}");
+    }
+    assert!(other.gives_key("home", "alt-w").unwrap().contains("close"));
+    assert_eq!(other.word("theme"), "nord");
 }
 
 #[test]
-fn a_theme_put_in_the_folder_is_there_at_once() {
+fn a_theme_put_in_the_folder_shows_by_itself() {
     let pc = Pc::new();
     let mut window = pc.window();
-    let own = pc.0.path().join("themes").join("mine");
+    assert!(!window.has_theme("zebra"));
+    let own = pc.file("themes").join("zebra");
     std::fs::create_dir_all(&own).unwrap();
     let colours = "background = '#101010'\nforeground = '#eeeeee'";
     std::fs::write(own.join("colors.toml"), colours).unwrap();
-
-    pc.says("theme mine");
-    window.until("the new theme", |window| window.theme() == "mine");
-    let state = window.state.as_ref().unwrap();
-    assert!(state.themes.iter().any(|theme| theme.id == "mine"));
-}
-
-#[test]
-fn a_theme_put_in_the_folder_shows_in_the_window_by_itself() {
-    let pc = Pc::new();
-    let mut window = pc.window();
-    let has = |window: &Window, id: &str| {
-        let state = window.state.as_ref().unwrap();
-        let on_the_list = shared::find(&state.list, id)
-            .iter()
-            .any(|found| found.name() == "Zebra");
-        on_the_list && state.themes.iter().any(|theme| theme.id == id)
-    };
-    assert!(!has(&window, "zebra"));
-    let own = pc.0.path().join("themes").join("zebra");
-    std::fs::create_dir_all(&own).unwrap();
-    let colours = "background = '#101010'\nforeground = '#eeeeee'";
-    std::fs::write(own.join("colors.toml"), colours).unwrap();
-    window.until("the new theme", |window| has(window, "zebra"));
+    window.until("the new theme", |side| side.has_theme("zebra"));
+    assert_eq!(window.does("theme zebra"), None);
+    let found = shared::find(&window.state().list, "zebra");
+    assert_eq!(found[0].name(), "Zebra");
 }
 
 #[test]
 fn a_glass_theme_goes_and_comes_through_the_real_thing() {
     let pc = Pc::new();
-    pc.says("theme glass");
-    assert!(pc.says("items").contains("* glass"));
-    pc.says("theme nord");
-    assert!(pc.says("items").contains("* solid"));
+    let mut window = pc.window();
+    window.does("theme glass");
+    assert_eq!(window.word("items"), "glass");
+    window.does("theme nord");
+    assert_eq!(window.word("items"), "solid");
 }
 
 #[test]
@@ -248,8 +290,8 @@ fn a_slider_can_send_every_step() {
         });
     }
     assert_eq!(window.done(1000), None);
-    pc.says("bars outside");
-    assert_eq!(pc.says("corners"), "Corners: 20, from 0 to 20\n");
+    assert_eq!(window.state().chosen.number("corners"), Some(20.0));
+    assert_eq!(pc.other().state().chosen.number("corners"), Some(20.0));
 }
 
 #[test]
@@ -258,22 +300,84 @@ fn many_at_once_start_one_brain_and_all_are_heard() {
     std::thread::scope(|scope| {
         for n in 1..=8 {
             let pc = &pc;
-            scope.spawn(move || pc.says(&format!("key corners {n} alt-{n}")));
+            scope.spawn(move || {
+                let trouble = pc
+                    .other()
+                    .gives_key(&format!("corners {n}"), &format!("alt-{n}"));
+                assert_eq!(trouble, None);
+            });
         }
     });
+    let after = pc.other();
     for n in 1..=8 {
-        let line = format!("corners {n}");
         assert_eq!(
-            pc.says(&format!("key {line}")),
-            format!("{line}: Alt+{n}\n")
+            after.key_of(&format!("corners {n}")).unwrap(),
+            format!("alt-{n}")
         );
     }
 }
 
 #[test]
-fn it_doesnt_stop_under_an_open_window() {
+fn quitting_waits_for_the_window_and_nobody_starts_it_again() {
     let pc = Pc::new();
-    let window = pc.window();
-    assert!(pc.fails("off").contains("window is open"));
+    let (mut window, _stays) = (pc.window(), pc.other());
+    assert_eq!(pc.other().does("quit"), None);
+    while !matches!(window.next(), Tell::Quit) {}
+    assert!(pc.home().claim().unwrap().is_none());
     drop(window);
+    wait("the brain has gone", || {
+        pc.home().claim().unwrap().is_some()
+    });
+    // Whoever lost it tries again after a second.
+    sleep(Duration::from_millis(1500));
+    assert!(pc.home().claim().unwrap().is_some());
+}
+
+// The program as it is installed, with a window that isn't real beside it.
+fn installed(pc: &Pc) -> PathBuf {
+    let folder = pc.file("program");
+    std::fs::create_dir(&folder).unwrap();
+    let program = folder.join("bombers.exe");
+    std::fs::copy(PROGRAM, &program).unwrap();
+    let window = Path::new(PROGRAM)
+        .with_file_name("examples")
+        .join("window.exe");
+    std::fs::copy(window, folder.join("happy-mask.exe")).unwrap();
+    program
+}
+
+fn opens(pc: &Pc, program: &Path, words: &[&str]) {
+    let mut bombers = Command::new(program);
+    let done = bombers
+        .args(words)
+        .env(shared::FOLDER, pc.0.path())
+        .status();
+    assert!(done.unwrap().success());
+}
+
+#[test]
+fn opening_it_opens_the_window_and_the_second_time_brings_it_forward() {
+    let pc = Pc::new();
+    let program = installed(&pc);
+    opens(&pc, &program, &[]);
+    wait("the window", || pc.file("opened").exists());
+    assert!(!pc.file("in front").exists());
+    opens(&pc, &program, &[]);
+    wait("the window in front", || pc.file("in front").exists());
+}
+
+#[test]
+fn with_windows_it_opens_the_window_only_when_it_cant_wait_by_the_clock() {
+    let pc = Pc::new();
+    let program = installed(&pc);
+    opens(&pc, &program, &["startup"]);
+    wait("the window", || pc.file("opened").exists());
+}
+
+#[test]
+fn a_test_never_starts_with_windows() {
+    let pc = Pc::new();
+    let mut other = pc.other();
+    assert!(other.does("startup on").is_some());
+    assert_eq!(other.word("startup"), "off");
 }

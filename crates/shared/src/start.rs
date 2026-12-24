@@ -12,16 +12,16 @@ use crate::{Ask, FOLDER, Home, Line, Look, SPEAKS, State, Tell};
 
 /// What a brain prints once it can be talked to.
 pub const BEGAN: &str = "on";
+/// What makes the program be the brain.
+pub const STAY: &str = "stay";
 const TRIES: u32 = 40;
 const BETWEEN: Duration = Duration::from_millis(50);
 
-/// The brain's program: beside this one, or wherever the terminal finds it.
+/// Bombers itself, which lies beside this program.
 pub fn program() -> PathBuf {
-    let name = format!("bomb{}", std::env::consts::EXE_SUFFIX);
-    let this = std::env::current_exe().ok();
-    let beside = this.map(|this| this.with_file_name(&name));
-    let beside = beside.filter(|beside| beside.is_file());
-    beside.unwrap_or_else(|| name.into())
+    let name = "bombers.exe";
+    let this = std::env::current_exe();
+    this.map_or_else(|_| name.into(), |this| this.with_file_name(name))
 }
 
 pub async fn connect(home: &Home, program: &Path, look: Option<&Look>) -> Result<(Line, State)> {
@@ -60,7 +60,7 @@ fn start(home: &Home, program: &Path) -> Result<()> {
     inherit_nothing();
     let mut command = Command::new(program);
     command
-        .arg("stay")
+        .arg(STAY)
         .env(FOLDER, &home.folder)
         .current_dir(&home.folder)
         .stdin(Stdio::null())
@@ -79,8 +79,7 @@ fn start(home: &Home, program: &Path) -> Result<()> {
     }
 }
 
-// So closing the terminal doesn't take it along.
-#[cfg(windows)]
+// So closing what started it doesn't take it along.
 fn apart(command: &mut Command) {
     use std::os::windows::process::CommandExt;
     const DETACHED_PROCESS: u32 = 0x8;
@@ -88,15 +87,8 @@ fn apart(command: &mut Command) {
     command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
 }
 
-#[cfg(unix)]
-fn apart(command: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    command.process_group(0);
-}
-
 // The brain would hold on to where this prints, and a program waiting for the end of
 // that would wait for as long as the brain is on.
-#[cfg(windows)]
 #[allow(unsafe_code)]
 fn inherit_nothing() {
     use std::os::windows::io::AsRawHandle;
@@ -111,6 +103,3 @@ fn inherit_nothing() {
         unsafe { SetHandleInformation(ours, HANDLE_FLAG_INHERIT, 0) };
     }
 }
-
-#[cfg(unix)]
-fn inherit_nothing() {}

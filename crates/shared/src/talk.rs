@@ -1,4 +1,4 @@
-//! For a look: a line that stays open, on a thread of its own.
+//! A line that stays open, on a thread of its own.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -15,7 +15,7 @@ const AGAIN: Duration = Duration::from_secs(1);
 pub enum Heard {
     /// The first one is the whole `State`, and so is the first after `Lost`.
     Tell(Tell),
-    /// The brain stopped, and why. It is started again by itself.
+    /// The brain stopped, and why. It is started again by itself, but not after `Quit`.
     Lost(String),
 }
 
@@ -25,7 +25,7 @@ pub struct Talk(UnboundedSender<Ask>);
 struct Side {
     home: Home,
     program: PathBuf,
-    look: Look,
+    look: Option<Look>,
     said: UnboundedReceiver<Ask>,
 }
 
@@ -33,7 +33,7 @@ impl Talk {
     pub fn open(
         home: Home,
         program: &Path,
-        look: Look,
+        look: Option<Look>,
         heard: impl FnMut(Heard) + Send + 'static,
     ) -> Result<Self> {
         let (say, said) = unbounded_channel();
@@ -64,16 +64,25 @@ impl Side {
             }
             heard(Heard::Lost(format!("{why:#}")));
             sleep(AGAIN).await;
+            if self.said.is_closed() {
+                return;
+            }
         }
     }
 
     async fn hold(&mut self, heard: &mut impl FnMut(Heard)) -> Result<()> {
-        let (mut line, state) = connect(&self.home, &self.program, Some(&self.look)).await?;
+        let (mut line, state) = connect(&self.home, &self.program, self.look.as_ref()).await?;
         heard(Heard::Tell(Tell::State(state)));
+        let mut is_quitting = false;
         loop {
             tokio::select! {
-                tell = line.hears.next() => match tell? {
-                    Some(tell) => heard(Heard::Tell(tell)),
+                // Windows calls hanging up an error too.
+                tell = line.hears.next() => match tell.or_else(|why| if is_quitting { Ok(None) } else { Err(why) })? {
+                    Some(tell) => {
+                        is_quitting |= matches!(tell, Tell::Quit);
+                        heard(Heard::Tell(tell));
+                    }
+                    None if is_quitting => return Ok(()),
                     None => bail!("Bombers stopped"),
                 },
                 ask = self.said.recv() => match ask {
