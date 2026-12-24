@@ -57,12 +57,14 @@ pub enum Tell {
     },
 }
 
-/// Everything there is to know. Later only the part that changed is sent.
+/// Everything there is to know. Later only the part that changed is sent. A look can keep a
+/// copy to open from, so what is new here has to have a default.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub list: Vec<Thing>,
     pub chosen: Chosen,
     pub themes: Vec<Theme>,
+    #[serde(default)]
     pub mixer: Mixer,
 }
 
@@ -118,5 +120,25 @@ impl fmt::Display for Value {
             Value::Number(number) => write!(f, "{number}"),
             Value::Word(word) => f.write_str(word),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_from_before_there_was_sound_is_still_read() {
+        let copy = r#"{
+            "list": [{
+                "id": "home", "name": "Home", "words": "start", "by": "look",
+                "takes": "nothing", "for_app": false
+            }],
+            "chosen": { "values": {}, "themes": {}, "keys": {}, "troubles": [] },
+            "themes": []
+        }"#;
+        let state: State = serde_json::from_str(copy).unwrap();
+        assert_eq!(state.list[0].id, "home");
+        assert_eq!(state.mixer, Mixer::default());
     }
 }

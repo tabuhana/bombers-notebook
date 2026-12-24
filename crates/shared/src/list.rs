@@ -14,6 +14,7 @@ pub struct Thing {
     pub by: By,
     pub takes: Takes,
     /// What it can be done for one of, instead of for everything.
+    #[serde(default)]
     pub of: Vec<Choice>,
 }
 
