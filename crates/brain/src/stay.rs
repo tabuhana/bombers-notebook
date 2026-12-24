@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use anyhow::Result;
 use notify::{RecursiveMode, Watcher};
-use shared::{BEGAN, Home, Line};
+use shared::{BEGAN, Home, Line, Listener};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinSet;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::desktop::{Desktop, desktop};
 use crate::room::{News, Room};
@@ -61,7 +61,7 @@ async fn on(
     let Some(claim) = home.claim()? else {
         return tell(BEGAN);
     };
-    let door = shared::open(home)?;
+    let door = door(home).await?;
     let mut room = Room::open(home)?;
     tell(BEGAN)?;
 
@@ -104,6 +104,17 @@ async fn on(
     .await;
     drop(claim);
     Ok(())
+}
+
+/// The one before lets go of the folder a moment before Windows has closed its line.
+async fn door(home: &Home) -> Result<Listener> {
+    let last = Instant::now() + LAST_WORDS;
+    loop {
+        match shared::open(home) {
+            Err(_) if Instant::now() < last => sleep(Duration::from_millis(20)).await,
+            door => return door,
+        }
+    }
 }
 
 // Without it a new theme still shows the next time Bombers is started.

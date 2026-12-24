@@ -65,6 +65,7 @@ dependencies = [
  "anyhow",
  "bombers-shared",
  "notify",
+ "serde_json",
  "tempfile",
  "tokio",
  "toml",

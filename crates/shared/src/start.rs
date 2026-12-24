@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
-use tokio::time::sleep;
+use anyhow::{Context, Result, anyhow, bail};
+use serde::de::IgnoredAny;
+use tokio::time::{sleep, timeout};
 
-use crate::{Ask, FOLDER, Home, Line, Look, SPEAKS, State, Tell};
+use crate::{Ask, Do, FOLDER, Home, Line, Look, SPEAKS, State, Tell, VERSION};
 
 /// What a brain prints once it can be talked to.
 pub const BEGAN: &str = "on";
@@ -16,6 +17,15 @@ pub const BEGAN: &str = "on";
 pub const STAY: &str = "stay";
 const TRIES: u32 = 40;
 const BETWEEN: Duration = Duration::from_millis(50);
+const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
+/// It waits for its window, which gets five seconds.
+const LEAVES_WITHIN: Duration = Duration::from_secs(10);
+/// How every version up to 16 refuses another. They don't know `opens`, but can be asked to quit.
+const UP_TO_16: &str = "This and Bombers aren't the same version. Close both and start again";
+const STUCK: &str = "Bombers is running, but doesn't answer. Right-click its icon by the clock, \
+                     choose Quit Bombers, and open it again";
+const STAYS: &str = "An older Bombers is still running. Right-click its icon by the clock, \
+                     choose Quit Bombers, and open this one again";
 
 /// Bombers itself, which lies beside this program.
 pub fn program() -> PathBuf {
@@ -24,15 +34,43 @@ pub fn program() -> PathBuf {
     this.map_or_else(|_| name.into(), |this| this.with_file_name(name))
 }
 
+enum Greeted {
+    By(Line, Box<State>),
+    /// By one on its way out, that hung up instead of answering.
+    Nobody,
+    /// It is older, and makes room.
+    Older(Line),
+}
+
 pub async fn connect(home: &Home, program: &Path, look: Option<&Look>) -> Result<(Line, State)> {
+    let look = look.cloned();
+    reach(home, program, look, None).await
+}
+
+/// For opening Bombers. An older one that is still on goes first, the way it does when the
+/// user quits it.
+pub async fn take_over(home: &Home, program: &Path) -> Result<(Line, State)> {
+    reach(home, program, None, Some(VERSION)).await
+}
+
+async fn reach(
+    home: &Home,
+    program: &Path,
+    look: Option<Look>,
+    opens: Option<u32>,
+) -> Result<(Line, State)> {
+    let hello = Ask::Hello {
+        speaks: SPEAKS,
+        look,
+        opens,
+    };
     for _ in 0..TRIES {
         match Line::to(home).await {
-            // It can be on its way out, and hang up instead of answering.
-            Ok(line) => {
-                if let Some(greeted) = greet(line, look).await? {
-                    return Ok(greeted);
-                }
-            }
+            Ok(line) => match greet(line, &hello, opens.is_some()).await? {
+                Greeted::By(line, state) => return Ok((line, *state)),
+                Greeted::Nobody => {}
+                Greeted::Older(line) => gone(home, line).await?,
+            },
             Err(_) => start(home, program)?,
         }
         sleep(BETWEEN).await;
@@ -40,20 +78,39 @@ pub async fn connect(home: &Home, program: &Path, look: Option<&Look>) -> Result
     bail!("Bombers is on, but doesn't answer")
 }
 
-async fn greet(mut line: Line, look: Option<&Look>) -> Result<Option<(Line, State)>> {
-    let look = look.cloned();
-    let speaks = SPEAKS;
-    if line.tells.say(&Ask::Hello { speaks, look }).await.is_err() {
-        return Ok(None);
+async fn greet(mut line: Line, hello: &Ask, is_opening: bool) -> Result<Greeted> {
+    if line.tells.say(hello).await.is_err() {
+        return Ok(Greeted::Nobody);
     }
-    match line.hears.next().await {
-        Ok(Some(Tell::State(state))) => Ok(Some((line, state))),
+    let answer = timeout(ANSWERS_WITHIN, line.hears.next()).await;
+    match answer.map_err(|_| anyhow!(STUCK))? {
+        Ok(Some(Tell::State(state))) => Ok(Greeted::By(line, Box::new(state))),
+        Ok(Some(Tell::Quit)) if is_opening => Ok(Greeted::Older(line)),
+        Ok(Some(Tell::Refused(why))) if is_opening && why == UP_TO_16 => {
+            let what = Do::new("quit");
+            // When it can't be told, it is going already.
+            let _ = line.tells.say(&Ask::Do { n: 1, what }).await;
+            Ok(Greeted::Older(line))
+        }
         Ok(Some(Tell::Refused(why))) => bail!(why),
         Ok(Some(_)) => bail!("Bombers answered with something else"),
         Err(error) if error.is::<serde_json::Error>() => Err(error),
         // Windows calls hanging up an error too.
-        Ok(None) | Err(_) => Ok(None),
+        Ok(None) | Err(_) => Ok(Greeted::Nobody),
     }
+}
+
+/// Once it has hung up and let go of the folder.
+async fn gone(home: &Home, mut line: Line) -> Result<()> {
+    let gone = async {
+        while let Ok(Some(_)) = line.hears.next::<IgnoredAny>().await {}
+        while home.claim()?.is_none() {
+            sleep(BETWEEN).await;
+        }
+        Ok(())
+    };
+    let gone = timeout(LEAVES_WITHIN, gone).await;
+    gone.map_err(|_| anyhow!(STAYS))?
 }
 
 fn start(home: &Home, program: &Path) -> Result<()> {

@@ -4,7 +4,7 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use shared::{Ask, FOLDER, Home, Tell, connect};
+use shared::{Ask, FOLDER, Home, Tell, connect, take_over};
 use tokio::time::timeout;
 
 use crate::{desktop, settings};
@@ -28,7 +28,12 @@ fn ask(home: &Home, is_with_windows: bool) -> Result<ExitCode> {
     runtime.block_on(async {
         // The brain is this same program.
         let program = std::env::current_exe()?;
-        let (mut line, state) = connect(home, &program, None).await?;
+        // Only the user makes another version leave, by opening this one.
+        let (mut line, state) = if is_with_windows {
+            connect(home, &program, None).await?
+        } else {
+            take_over(home, &program).await?
+        };
         let waits = state.chosen.word(settings::BACKGROUND) == Some(settings::ON);
         if is_with_windows && waits {
             return Ok(ExitCode::SUCCESS);

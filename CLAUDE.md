@@ -77,6 +77,11 @@ crates/brain/tests/     the real program with a real brain and pretend windows
 - `Thing.of` is what it can be done for one of: apps for the theme, what can be heard for volume and mute.
 - A new setting is one entry in `settings.rs`; something new a look can do is one line in `list.rs`.
 - `SPEAKS` goes up when a message changes so that the other side can't read it.
+- `VERSION` goes up with every version the user gets, also when only Happy Mask changed: change that one line first.
+- Opening a newer Bombers makes the older one quit the proper way, and waits for it. Opening an older one only says
+  that a newer one is open. A tool that connects never makes anyone leave, and neither does starting with Windows.
+- What two versions have in common never changes: `Hello` with `speaks` and `opens`, `Refused`, `Quit`, one JSON
+  message to a line, and the names of the lock and the line. Up to 16 they are asked with `Do` and `quit`.
 
 ## Rules
 

@@ -1,5 +1,6 @@
 //! Everyone who is talking to the brain, and what it does for them.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -7,7 +8,7 @@ use std::process::Child;
 use anyhow::{Context, Result};
 use shared::{
     Ask, By, Choice, Chosen, Do, Home, Key, Look, Mixer, Press, SAME, SPEAKS, State, Tell, Theme,
-    Thing, Wrong,
+    Thing, VERSION, Wrong,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -70,6 +71,9 @@ struct Who {
 }
 
 type Trouble = Option<String>;
+
+const NEWER: &str = "A newer Bombers is already open";
+const OLDER: &str = "An older Bombers is still running. Open the new one, and it makes room";
 
 impl Room {
     pub fn open(home: &Home) -> Result<Self> {
@@ -243,7 +247,11 @@ impl Room {
 
     fn answer(&mut self, id: u64, ask: Ask) {
         let (n, trouble) = match ask {
-            Ask::Hello { speaks, look } => return self.greet(id, speaks, look),
+            Ask::Hello {
+                speaks,
+                look,
+                opens,
+            } => return self.greet(id, speaks, look, opens),
             Ask::Done { n, trouble } => {
                 if let Some((asker, n)) = self.waiting.remove(&n) {
                     self.done.push((asker, n, trouble));
@@ -265,11 +273,19 @@ impl Room {
         self.done.push((id, n, trouble));
     }
 
-    fn greet(&mut self, id: u64, speaks: u32, look: Option<Look>) {
-        if speaks != SPEAKS {
-            let why = "This and Bombers aren't the same version. Close both and start again";
-            self.tell(id, Tell::Refused(why.into()));
-            return;
+    fn greet(&mut self, id: u64, speaks: u32, look: Option<Look>, opens: Option<u32>) {
+        let theirs = (speaks, opens.unwrap_or(VERSION));
+        let why = match theirs.cmp(&(SPEAKS, VERSION)) {
+            Ordering::Equal => None,
+            Ordering::Less => Some(NEWER),
+            Ordering::Greater if opens.is_none() => Some(OLDER),
+            Ordering::Greater => {
+                self.tell(id, Tell::Quit);
+                return self.quit();
+            }
+        };
+        if let Some(why) = why {
+            return self.tell(id, Tell::Refused(why.into()));
         }
         let is_look = look.is_some();
         if let Some(who) = self.who.get_mut(&id) {
@@ -495,8 +511,12 @@ mod tests {
         let what = Do::new("corners").with("3");
         room.hear(News::Said(1, Ask::Do { n: 1, what }));
         room.settle();
-        let (speaks, look) = (SPEAKS, None);
-        room.hear(News::Said(2, Ask::Hello { speaks, look }));
+        let hello = Ask::Hello {
+            speaks: SPEAKS,
+            look: None,
+            opens: None,
+        };
+        room.hear(News::Said(2, hello));
         assert!(matches!(hears.try_recv(), Ok(Tell::State(_))));
     }
 

@@ -8,13 +8,24 @@ use serde::{Deserialize, Serialize};
 use crate::{Choice, Do, Key, Mixer, Press, Sound, Theme, Thing};
 
 /// Goes up when a message changes in a way the other side can't read.
-pub const SPEAKS: u32 = 3;
+pub const SPEAKS: u32 = 4;
+/// Of Bombers as a whole, with its window. Every one the user gets has the next number.
+pub const VERSION: u32 = 17;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Ask {
-    /// Always first. The answer is `State`, or `Refused`.
-    Hello { speaks: u32, look: Option<Look> },
+    /// Always first. The answer is `State`, or `Refused`. Whoever opens Bombers says which
+    /// version it is, and an older one answers `Quit` and makes room.
+    ///
+    /// Two versions have only this in common, so none of it ever changes: `speaks`, `opens`,
+    /// `Refused`, `Quit`, and what `Home` calls the lock and the line.
+    Hello {
+        speaks: u32,
+        look: Option<Look>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opens: Option<u32>,
+    },
     /// Answered with `Done` and the same number. So are the two below.
     Do { n: u64, what: Do },
     /// Gives something a key, or takes its key away.
@@ -126,6 +137,32 @@ impl fmt::Display for Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_versions_have_in_common_never_changes() {
+        let ask = |ask: Ask| serde_json::to_string(&ask).unwrap();
+        let tell = |tell: Tell| serde_json::to_string(&tell).unwrap();
+        let hello = |speaks, opens| Ask::Hello {
+            speaks,
+            look: None,
+            opens,
+        };
+        let newest = r#"{"hello":{"speaks":4,"look":null,"opens":17}}"#;
+        assert_eq!(ask(hello(4, Some(17))), newest);
+        // Up to 16 nobody said which it is.
+        let older: Ask = serde_json::from_str(r#"{"hello":{"speaks":3,"look":null}}"#).unwrap();
+        assert_eq!(older, hello(3, None));
+        let later = r#"{"hello":{"speaks":90,"look":null,"opens":99,"more":[1]}}"#;
+        let later: Ask = serde_json::from_str(later).unwrap();
+        assert_eq!(later, hello(90, Some(99)));
+        let what = Do::new("quit");
+        assert_eq!(
+            ask(Ask::Do { n: 1, what }),
+            r#"{"do":{"n":1,"what":{"id":"quit"}}}"#
+        );
+        assert_eq!(tell(Tell::Refused("No".into())), r#"{"refused":"No"}"#);
+        assert_eq!(tell(Tell::Quit), r#""quit""#);
+    }
 
     #[test]
     fn a_copy_from_before_there_was_sound_is_still_read() {
