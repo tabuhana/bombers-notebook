@@ -11,6 +11,11 @@ const PARTS: &[(&str, &str, &str)] = &[
     ("weather", "Weather", "rain sun forecast temperature"),
     ("moods", "Moods", "feelings jars"),
     ("food", "Food", "meals eat health"),
+    (
+        "terminal",
+        "Terminal",
+        "shell command line prompt bash powershell",
+    ),
 ];
 
 /// What a look does, not the brain. The last says whether it has something to choose from.
