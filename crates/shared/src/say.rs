@@ -14,34 +14,15 @@ pub const SPEAKS: u32 = 1;
 #[serde(rename_all = "kebab-case")]
 pub enum Ask {
     /// Always first. The answer is `State`, or `Refused`.
-    Hello {
-        speaks: u32,
-        look: Option<Look>,
-    },
-    /// Answered with `Done` and the same number. So are the three below.
-    Do {
-        n: u64,
-        what: Do,
-    },
+    Hello { speaks: u32, look: Option<Look> },
+    /// Answered with `Done` and the same number. So are the two below.
+    Do { n: u64, what: Do },
     /// Gives something a key, or takes its key away.
-    Key {
-        n: u64,
-        what: Do,
-        key: Option<Key>,
-    },
-    Bring {
-        n: u64,
-        bring: Bring,
-    },
+    Key { n: u64, what: Do, key: Option<Key> },
     /// Stops the brain.
-    Off {
-        n: u64,
-    },
+    Off { n: u64 },
     /// A look's answer to a `Do` it was told.
-    Done {
-        n: u64,
-        trouble: Option<String>,
-    },
+    Done { n: u64, trouble: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -75,21 +56,6 @@ pub struct State {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     pub can: BTreeMap<String, Vec<Choice>>,
-}
-
-/// What was chosen before Bombers kept it. Only what isn't chosen here yet is taken.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Bring {
-    pub values: BTreeMap<String, Value>,
-    /// What each material remembers for itself: `terminal`, then `corners`.
-    #[serde(default)]
-    pub made_of: BTreeMap<String, BTreeMap<String, Value>>,
-    /// An app and its own theme.
-    #[serde(default)]
-    pub themes: BTreeMap<String, String>,
-    /// What `items`, `glass` and `frost` were before the theme said what they are.
-    #[serde(default)]
-    pub before: Option<BTreeMap<String, Value>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

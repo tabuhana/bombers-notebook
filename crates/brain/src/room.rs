@@ -130,12 +130,6 @@ impl Room {
                 None => return,
             },
             Ask::Key { n, what, key } => (n, self.give_key(id, &what, key.as_ref())),
-            Ask::Bring { n, bring } => {
-                let left = self.settings.bring(&bring);
-                self.changed = true;
-                let trouble = format!("This couldn't be brought over: {}", left.join(", "));
-                (n, (!left.is_empty()).then_some(trouble))
-            }
             Ask::Off { n } => {
                 let is_open = self.who.values().any(|who| who.look.is_some());
                 self.is_off = !is_open;

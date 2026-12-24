@@ -11,7 +11,7 @@ suggestions, and what comes next: `../docs/features/bombers-notebook.md`.
 ```
 scripts/check.sh        fmt, clippy (warnings fail), tests: the one check run
 themes/                 the built-in themes. All but `happy-mask` are Omarchy's, with their licence
-crates/shared/src/      what the brain and whatever talks to it both use. Happy Mask will depend on it
+crates/shared/src/      what the brain and whatever talks to it both use. Happy Mask depends on it
   list.rs               a thing on the list, and something to do, as it is typed
   key.rs                a key, written GPUI's way
   find.rs               the search

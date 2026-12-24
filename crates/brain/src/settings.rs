@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use shared::{Bring, Chosen, Do, Key, Theme, Value};
+use shared::{Chosen, Do, Key, Theme, Value};
 use toml::{Table, Value as Saved};
 
 use crate::{keys, themes};
@@ -335,50 +335,6 @@ impl Settings {
         self.put_or_take(KEYS, &what.to_string(), Some(&key));
     }
 
-    /// Takes what isn't chosen here yet, and says what it couldn't take.
-    pub fn bring(&mut self, bring: &Bring) -> Vec<String> {
-        let mut left = Vec::new();
-        // These only make sense together: the material can be the theme's.
-        let looks_chosen = [THEME, ITEMS].iter().any(|id| self.said.contains_key(*id));
-        let is_look = |id: &str| id == THEME || MADE.iter().any(|(_, made)| *made == id);
-        let everywhere = bring.values.iter().map(|(id, value)| (None, id, value));
-        let by_material = bring.made_of.iter().flat_map(|(material, values)| {
-            let values = values.iter();
-            values.map(move |(id, value)| (Some(material.as_str()), id, value))
-        });
-        for (material, id, value) in everywhere.chain(by_material) {
-            let setting = ALL.iter().find(|setting| {
-                let fits = setting.id == id && setting.fits(value);
-                fits && setting.material(material.unwrap_or_default()) == material
-            });
-            let material_is_known =
-                material.is_none_or(|said| materials().any(|known| known == said));
-            let Some(setting) = setting.filter(|_| material_is_known) else {
-                left.push(format!("{id} {value}"));
-                continue;
-            };
-            let is_chosen = self
-                .table(material)
-                .is_some_and(|said| said.contains_key(id));
-            let is_chosen = is_chosen || (looks_chosen && is_look(id));
-            if !is_chosen && setting.start(material.unwrap_or_default()) != *value {
-                self.put(material, id, value);
-            }
-        }
-        if let Some(before) = bring.before.as_ref().filter(|_| !looks_chosen) {
-            let before = before.iter().filter(|(id, _)| is_look(id));
-            let before = before.map(|(id, value)| (id.clone(), written(value)));
-            let before: Table = before.collect();
-            self.said.insert(BEFORE.into(), before.into());
-        }
-        for (app, theme) in &bring.themes {
-            if !self.words_in(APPS).any(|(known, _)| known == *app) {
-                self.choose_for(app, Some(theme));
-            }
-        }
-        left
-    }
-
     fn word(&self, id: &str) -> String {
         let setting = ALL.iter().find(|setting| setting.id == id);
         let fits = |value: &Value| setting.is_some_and(|setting| setting.fits(value));
@@ -544,34 +500,6 @@ mod tests {
     }
 
     #[test]
-    fn what_a_theme_changed_is_brought_over_with_what_was_before() {
-        let word = |word: &str| Value::Word(word.into());
-        let bring = Bring {
-            values: [
-                ("theme".into(), word("acrylic")),
-                ("items".into(), word("glass")),
-            ]
-            .into(),
-            before: Some([("items".to_owned(), word("terminal"))].into()),
-            ..Bring::default()
-        };
-        let (themes, _) = themes::all(Path::new("no such folder"));
-        let nord = themes.iter().find(|theme| theme.id == "nord").unwrap();
-        let folder = tempfile::tempdir().unwrap();
-        let mut settings = Settings::open(folder.path()).unwrap();
-        assert_eq!(settings.bring(&bring), [""; 0]);
-        assert_eq!(chosen(&settings).word("items"), Some("glass"));
-        settings.wear(nord);
-        assert_eq!(chosen(&settings).word("items"), Some("terminal"));
-
-        let mut settings = Settings::open(folder.path()).unwrap();
-        settings.wear(nord);
-        settings.bring(&bring);
-        assert_eq!(chosen(&settings).word("theme"), Some("nord"));
-        assert_eq!(chosen(&settings).word("items"), Some("solid"));
-    }
-
-    #[test]
     fn settings_that_cant_be_read_are_kept_aside() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("settings.toml");
@@ -602,36 +530,5 @@ mod tests {
         settings.save().unwrap();
         let saved = std::fs::read_to_string(&file).unwrap();
         assert!(saved.contains("later") && saved.contains("gone"), "{saved}");
-    }
-
-    #[test]
-    fn what_comes_from_before_never_beats_what_is_chosen_here() {
-        let folder = tempfile::tempdir().unwrap();
-        let mut settings = Settings::open(folder.path()).unwrap();
-        choose(&mut settings, "theme", "nord");
-        let word = |word: &str| Value::Word(word.into());
-        let values = [("theme", word("white")), ("bars", word("outside"))];
-        let of_terminal = [
-            ("corners", Value::Number(5.0)),
-            ("glow", Value::Number(1.0)),
-        ];
-        let named = |values: Vec<(&str, Value)>| -> BTreeMap<String, Value> {
-            let values = values.into_iter();
-            values.map(|(id, value)| (id.to_owned(), value)).collect()
-        };
-        let left = settings.bring(&Bring {
-            values: named(values.into()),
-            made_of: [("terminal".to_owned(), named(of_terminal.into()))].into(),
-            themes: [("weather".to_owned(), "jade-horse".to_owned())].into(),
-            before: None,
-        });
-
-        assert_eq!(left, ["glow 1"]);
-        choose(&mut settings, "items", "terminal");
-        let now = chosen(&settings);
-        assert_eq!(now.word("theme"), Some("nord"));
-        assert_eq!(now.word("bars"), Some("outside"));
-        assert_eq!(now.number("corners"), Some(5.0));
-        assert_eq!(now.themes["weather"], "jade-horse");
     }
 }

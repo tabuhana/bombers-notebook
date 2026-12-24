@@ -17,6 +17,6 @@ pub use home::{FOLDER, Home};
 pub use key::Key;
 pub use line::{Hears, Line, Tells, accept, open};
 pub use list::{By, Choice, Do, OPEN, SAME, Takes, Thing, Wrong, typed};
-pub use say::{Ask, Bring, Chosen, Look, SPEAKS, State, Tell, Value};
+pub use say::{Ask, Chosen, Look, SPEAKS, State, Tell, Value};
 pub use start::{BEGAN, connect, program};
 pub use talk::{Heard, Talk};

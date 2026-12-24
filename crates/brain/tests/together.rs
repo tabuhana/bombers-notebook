@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use shared::{Ask, Bring, Choice, Do, Heard, Home, Look, OPEN, State, Talk, Tell, Value};
+use shared::{Ask, Choice, Do, Heard, Home, Look, OPEN, State, Talk, Tell};
 use tempfile::TempDir;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_bomb");
@@ -250,19 +250,6 @@ fn a_slider_can_send_every_step() {
     assert_eq!(window.done(1000), None);
     pc.says("bars outside");
     assert_eq!(pc.says("corners"), "Corners: 20, from 0 to 20\n");
-}
-
-#[test]
-fn old_choices_are_brought_over_once() {
-    let pc = Pc::new();
-    let mut window = pc.window();
-    let bring = Bring {
-        values: [("theme".to_owned(), Value::Word("jade-horse".into()))].into(),
-        ..Bring::default()
-    };
-    window.talk.say(Ask::Bring { n: 1, bring });
-    assert_eq!(window.done(1), None);
-    window.until("the old theme", |window| window.theme() == "jade-horse");
 }
 
 #[test]
