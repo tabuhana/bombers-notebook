@@ -4,8 +4,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use anyhow::{Context, Result};
-use shared::{Colour, Palette, Theme};
+use anyhow::{Context, Result, bail};
+use shared::{Colour, MadeOf, Palette, Theme};
+
+use crate::settings;
 
 /// The look Bombers comes with.
 pub const FIRST: &str = "happy-mask";
@@ -20,6 +22,8 @@ macro_rules! built_in {
 
 built_in!(
     "happy-mask",
+    "glass",
+    "acrylic",
     "afterglow",
     "anduril-bluechip",
     "catppuccin",
@@ -46,21 +50,42 @@ built_in!(
     "white",
 );
 
+/// The built-in ones that say what items are made of. Omarchy has nothing for that.
+const SAY: &[(&str, &str)] = &[
+    (
+        "glass",
+        include_str!("../../../themes/glass/happy-mask.toml"),
+    ),
+    (
+        "acrylic",
+        include_str!("../../../themes/acrylic/happy-mask.toml"),
+    ),
+];
+
 type Names = HashMap<String, String>;
 
 /// The built-in ones, then those in the folder, and what couldn't be read. One in the
 /// folder takes the place of a built-in one of the same name.
 pub fn all(folder: &Path) -> (Vec<Theme>, Vec<String>) {
     let (mut all, mut troubles) = (Vec::<Theme>::new(), Vec::new());
-    let mut add = |id: &str, names: Result<Names>| match names.and_then(|names| theme(id, &names)) {
-        Ok(theme) => match all.iter_mut().find(|known| known.id == id) {
-            Some(known) => *known = theme,
-            None => all.push(theme),
-        },
-        Err(why) => troubles.push(format!("the theme {id} can't be read: {why:#}")),
+    let mut add = |id: &str, names: Result<Names>, says: Option<&str>| {
+        let made_of = says.map(made_of).transpose().unwrap_or_else(|why| {
+            troubles.push(format!(
+                "what the theme {id} is made of can't be read: {why:#}"
+            ));
+            None
+        });
+        match names.and_then(|names| theme(id, &names, made_of)) {
+            Ok(theme) => match all.iter_mut().find(|known| known.id == id) {
+                Some(known) => *known = theme,
+                None => all.push(theme),
+            },
+            Err(why) => troubles.push(format!("the theme {id} can't be read: {why:#}")),
+        }
     };
     for (id, text) in BUILT_IN {
-        add(id, read(text));
+        let says = SAY.iter().find(|(known, _)| known == id);
+        add(id, read(text), says.map(|(_, says)| *says));
     }
     let inside = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let mut folders: Vec<_> = inside.map(|entry| entry.path()).collect();
@@ -68,15 +93,37 @@ pub fn all(folder: &Path) -> (Vec<Theme>, Vec<String>) {
     for folder in folders.into_iter().filter(|path| path.is_dir()) {
         let name = folder.file_name().unwrap_or_default().to_string_lossy();
         let id = shared::typed(&name);
+        let says = std::fs::read_to_string(folder.join("happy-mask.toml")).ok();
+        let says = says.as_deref();
         if let Ok(text) = std::fs::read_to_string(folder.join("colors.toml")) {
-            add(&id, read(&text));
+            add(&id, read(&text), says);
         } else if let Ok(text) = std::fs::read_to_string(folder.join("alacritty.toml")) {
-            add(&id, read_alacritty(&text));
+            add(&id, read_alacritty(&text), says);
         } else {
-            add(&id, Err(anyhow::anyhow!("it has no colors.toml")));
+            add(&id, Err(anyhow::anyhow!("it has no colors.toml")), None);
         }
     }
     (all, troubles)
+}
+
+fn made_of(text: &str) -> Result<MadeOf> {
+    let file: toml::Table = toml::from_str(text)?;
+    let items = file.get("made").and_then(toml::Value::as_str);
+    let items = items.context("it doesn't say made")?;
+    if !settings::materials().any(|known| known == items) {
+        bail!("there is no {items}");
+    }
+    let number = |name: &str| {
+        let said = file.get(name);
+        let whole = || said?.as_integer().map(|whole| whole as f64);
+        let said = said.and_then(toml::Value::as_float).or_else(whole);
+        said.unwrap_or(0.0).clamp(0.0, 100.0)
+    };
+    Ok(MadeOf {
+        items: items.into(),
+        glass: number("glass"),
+        frost: number("frost"),
+    })
 }
 
 // "tokyo-night" is Tokyo Night.
@@ -126,7 +173,7 @@ fn read_alacritty(text: &str) -> Result<Names> {
 }
 
 // What is left out comes from the same places Omarchy takes it from.
-fn theme(id: &str, names: &Names) -> Result<Theme> {
+fn theme(id: &str, names: &Names, made_of: Option<MadeOf>) -> Result<Theme> {
     let said = |wanted: &[&str]| {
         let mut colours = wanted.iter().filter_map(|name| names.get(*name));
         colours.find_map(|colour| colour.parse::<Colour>().ok())
@@ -149,6 +196,7 @@ fn theme(id: &str, names: &Names) -> Result<Theme> {
     Ok(Theme {
         id: id.into(),
         name: name(id),
+        made_of,
         is_light: mode.map_or_else(|| is_light(background), |mode| mode == "light"),
         palette: Palette {
             accent,
@@ -204,19 +252,45 @@ mod tests {
         assert_eq!(nord.palette.cyan, Colour(0x0088_c0d0));
         assert!(!nord.is_light);
         assert!(themes.iter().any(|theme| theme.name == "Tokyo Night"));
+        assert_eq!(nord.made_of, None);
+        let made_of = |id: &str| {
+            let theme = themes.iter().find(|theme| theme.id == id).unwrap();
+            theme.made_of.clone().unwrap()
+        };
+        assert_eq!(made_of("glass").items, "glass");
+        assert_eq!(
+            (made_of("glass").glass, made_of("glass").frost),
+            (100.0, 8.0)
+        );
+        assert_eq!(made_of("acrylic").frost, 85.0);
+    }
+
+    #[test]
+    fn a_theme_made_of_something_unknown_keeps_its_colours() {
+        let folder = tempfile::tempdir().unwrap();
+        let own = folder.path().join("wooden");
+        std::fs::create_dir(&own).unwrap();
+        let colours = "background = '#000000'\nforeground = '#ffffff'";
+        std::fs::write(own.join("colors.toml"), colours).unwrap();
+        std::fs::write(own.join("happy-mask.toml"), "made = 'wood'").unwrap();
+        let (themes, troubles) = all(folder.path());
+
+        let wooden = themes.iter().find(|theme| theme.id == "wooden").unwrap();
+        assert_eq!(wooden.made_of, None);
+        assert!(troubles[0].contains("there is no wood"), "{troubles:?}");
     }
 
     #[test]
     fn older_themes_are_read_too() {
         let short = "bg = '#101010'\nfg = '#eeeeee'\ncolor4 = '#4488ff'\ncolor3 = '#ddaa33'";
-        let short = theme("short", &read(short).unwrap()).unwrap();
+        let short = theme("short", &read(short).unwrap(), None).unwrap();
         assert_eq!(short.palette.accent, Colour(0x0044_88ff));
         assert_eq!(short.palette.orange, Colour(0x00dd_aa33));
         assert!(!short.is_light);
 
         let terminal = "[colors.primary]\nbackground = '0xfafafa'\nforeground = '#222222'\n\
                         [colors]\nnormal.red = '#cc0000'\nnormal.blue = '#0055cc'";
-        let terminal = theme("terminal", &read_alacritty(terminal).unwrap()).unwrap();
+        let terminal = theme("terminal", &read_alacritty(terminal).unwrap(), None).unwrap();
         assert_eq!(terminal.palette.red, Colour(0x00cc_0000));
         assert_eq!(terminal.palette.bright_red, Colour(0x00cc_0000));
         assert_eq!(terminal.palette.accent, Colour(0x0000_55cc));

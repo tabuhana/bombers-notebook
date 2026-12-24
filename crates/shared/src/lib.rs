@@ -11,7 +11,7 @@ mod say;
 mod start;
 mod talk;
 
-pub use colours::{Colour, Palette, Theme};
+pub use colours::{Colour, MadeOf, Palette, Theme};
 pub use find::{Found, find};
 pub use home::{FOLDER, Home};
 pub use key::Key;

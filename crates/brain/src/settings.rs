@@ -30,14 +30,21 @@ enum Starts {
     /// Each material remembers its own.
     Numbers(Each<f64>),
     Words(Each<&'static str>),
+    /// Glass has it, and nothing else does.
+    OfGlass(f64),
 }
 
 struct Each<T> {
     solid: T,
+    glass: T,
     terminal: T,
 }
 
 const ITEMS: &str = "items";
+const GLASS: &str = "glass";
+const FROST: &str = "frost";
+/// What items were before a theme said so, for when a theme that doesn't is chosen.
+const BEFORE: &str = "before-theme";
 const THEME: &str = "theme";
 const APPS: &str = "app-themes";
 const KEYS: &str = "keys";
@@ -56,9 +63,24 @@ pub const ALL: &[Setting] = &[
         words: "material made of look style",
         kind: Kind::One(&[
             ("solid", "Solid", "filled plain"),
+            (GLASS, "Glass", "liquid see bend acrylic"),
             ("terminal", "Terminal", "flat border lines"),
         ]),
         starts: Starts::Word("solid"),
+    },
+    Setting {
+        id: GLASS,
+        name: "Glass",
+        words: "how much bend liquid acrylic see",
+        kind: Kind::Number(0.0, 100.0),
+        starts: Starts::OfGlass(100.0),
+    },
+    Setting {
+        id: FROST,
+        name: "Frost",
+        words: "glass blur frosted acrylic",
+        kind: Kind::Number(0.0, 100.0),
+        starts: Starts::OfGlass(8.0),
     },
     Setting {
         id: "corners",
@@ -67,6 +89,7 @@ pub const ALL: &[Setting] = &[
         kind: Kind::Number(0.0, 20.0),
         starts: Starts::Numbers(Each {
             solid: 12.0,
+            glass: 18.0,
             terminal: 0.0,
         }),
     },
@@ -77,6 +100,7 @@ pub const ALL: &[Setting] = &[
         kind: Kind::Number(0.0, 4.0),
         starts: Starts::Numbers(Each {
             solid: 1.0,
+            glass: 1.0,
             terminal: 2.0,
         }),
     },
@@ -87,6 +111,7 @@ pub const ALL: &[Setting] = &[
         kind: Kind::Number(2.0, 24.0),
         starts: Starts::Numbers(Each {
             solid: 8.0,
+            glass: 8.0,
             terminal: 8.0,
         }),
     },
@@ -100,6 +125,7 @@ pub const ALL: &[Setting] = &[
         ]),
         starts: Starts::Words(Each {
             solid: "plain",
+            glass: "plain",
             terminal: "mono",
         }),
     },
@@ -118,6 +144,7 @@ pub const ALL: &[Setting] = &[
 impl<T: Copy> Each<T> {
     fn of(&self, material: &str) -> T {
         match material {
+            GLASS => self.glass,
             "terminal" => self.terminal,
             _ => self.solid,
         }
@@ -130,11 +157,17 @@ impl Setting {
             Starts::Word(word) => Value::Word((*word).into()),
             Starts::Words(each) => Value::Word(each.of(material).into()),
             Starts::Numbers(each) => Value::Number(each.of(material)),
+            Starts::OfGlass(number) => Value::Number(*number),
         }
     }
 
-    fn is_by_material(&self) -> bool {
-        !matches!(self.starts, Starts::Word(_))
+    /// The material that remembers it, while items are made of `items`.
+    fn material<'a>(&self, items: &'a str) -> Option<&'a str> {
+        match self.starts {
+            Starts::Word(_) => None,
+            Starts::Numbers(_) | Starts::Words(_) => Some(items),
+            Starts::OfGlass(_) => Some(GLASS),
+        }
     }
 
     fn fits(&self, value: &Value) -> bool {
@@ -157,7 +190,7 @@ impl Setting {
     }
 }
 
-fn materials() -> impl Iterator<Item = &'static str> {
+pub fn materials() -> impl Iterator<Item = &'static str> {
     let items = ALL.iter().find(|setting| setting.id == ITEMS);
     let choices = match items.map(|items| &items.kind) {
         Some(Kind::One(choices)) => *choices,
@@ -165,6 +198,9 @@ fn materials() -> impl Iterator<Item = &'static str> {
     };
     choices.iter().map(|(id, ..)| *id)
 }
+
+/// What a theme can say, and where each is.
+const MADE: &[(Option<&str>, &str)] = &[(None, ITEMS), (Some(GLASS), GLASS), (Some(GLASS), FROST)];
 
 pub struct Settings {
     file: PathBuf,
@@ -218,7 +254,7 @@ impl Settings {
         let items = self.word(ITEMS);
         let mut values = BTreeMap::new();
         for setting in ALL {
-            let material = setting.is_by_material().then_some(items.as_str());
+            let material = setting.material(&items);
             let value = match self.table(material).and_then(|said| said.get(setting.id)) {
                 None => setting.start(&items),
                 Some(saved) => match read(saved).filter(|value| setting.fits(value)) {
@@ -255,8 +291,37 @@ impl Settings {
     }
 
     pub fn choose(&mut self, setting: &Setting, value: &Value) {
-        let material = setting.is_by_material().then(|| self.word(ITEMS));
-        self.put(material.as_deref(), setting.id, value);
+        let items = self.word(ITEMS);
+        self.put(setting.material(&items), setting.id, value);
+        if setting.id == ITEMS {
+            // The user's own choice stays, whatever theme comes next.
+            self.said.remove(BEFORE);
+        }
+    }
+
+    /// A theme can say what items are made of. One that doesn't brings back what they were.
+    pub fn wear(&mut self, theme: &Theme) {
+        self.put(None, THEME, &Value::Word(theme.id.clone()));
+        if let Some(made_of) = &theme.made_of {
+            if !self.said.contains_key(BEFORE) {
+                let was = MADE.iter().filter_map(|(table, id)| {
+                    let was = self.table(*table)?.get(*id)?;
+                    Some(((*id).to_owned(), was.clone()))
+                });
+                let was: Table = was.collect();
+                self.said.insert(BEFORE.into(), was.into());
+            }
+            self.put(None, ITEMS, &Value::Word(made_of.items.clone()));
+            self.put(Some(GLASS), GLASS, &Value::Number(made_of.glass));
+            self.put(Some(GLASS), FROST, &Value::Number(made_of.frost));
+        } else if let Some(was) = self.said.remove(BEFORE) {
+            for (table, id) in MADE {
+                match was.get(*id) {
+                    Some(was) => drop(self.table_mut(*table).insert((*id).into(), was.clone())),
+                    None => drop(self.table_mut(*table).remove(*id)),
+                }
+            }
+        }
     }
 
     /// No theme makes it the same as the rest.
@@ -273,6 +338,9 @@ impl Settings {
     /// Takes what isn't chosen here yet, and says what it couldn't take.
     pub fn bring(&mut self, bring: &Bring) -> Vec<String> {
         let mut left = Vec::new();
+        // These only make sense together: the material can be the theme's.
+        let looks_chosen = [THEME, ITEMS].iter().any(|id| self.said.contains_key(*id));
+        let is_look = |id: &str| id == THEME || MADE.iter().any(|(_, made)| *made == id);
         let everywhere = bring.values.iter().map(|(id, value)| (None, id, value));
         let by_material = bring.made_of.iter().flat_map(|(material, values)| {
             let values = values.iter();
@@ -281,7 +349,7 @@ impl Settings {
         for (material, id, value) in everywhere.chain(by_material) {
             let setting = ALL.iter().find(|setting| {
                 let fits = setting.id == id && setting.fits(value);
-                fits && setting.is_by_material() == material.is_some()
+                fits && setting.material(material.unwrap_or_default()) == material
             });
             let material_is_known =
                 material.is_none_or(|said| materials().any(|known| known == said));
@@ -292,9 +360,16 @@ impl Settings {
             let is_chosen = self
                 .table(material)
                 .is_some_and(|said| said.contains_key(id));
+            let is_chosen = is_chosen || (looks_chosen && is_look(id));
             if !is_chosen && setting.start(material.unwrap_or_default()) != *value {
                 self.put(material, id, value);
             }
+        }
+        if let Some(before) = bring.before.as_ref().filter(|_| !looks_chosen) {
+            let before = before.iter().filter(|(id, _)| is_look(id));
+            let before = before.map(|(id, value)| (id.clone(), written(value)));
+            let before: Table = before.collect();
+            self.said.insert(BEFORE.into(), before.into());
         }
         for (app, theme) in &bring.themes {
             if !self.words_in(APPS).any(|(known, _)| known == *app) {
@@ -325,11 +400,14 @@ impl Settings {
     }
 
     fn put(&mut self, table: Option<&str>, id: &str, value: &Value) {
-        let said = match table {
+        self.table_mut(table).insert(id.into(), written(value));
+    }
+
+    fn table_mut(&mut self, name: Option<&str>) -> &mut Table {
+        match name {
             None => &mut self.said,
             Some(name) => inner(&mut self.said, name),
-        };
-        said.insert(id.into(), written(value));
+        }
     }
 
     fn put_or_take(&mut self, table: &str, id: &str, word: Option<&str>) {
@@ -437,6 +515,63 @@ mod tests {
     }
 
     #[test]
+    fn a_glass_theme_leaves_no_glass_behind() {
+        let (themes, _) = themes::all(Path::new("no such folder"));
+        let find = |id: &str| themes.iter().find(|theme| theme.id == id).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let mut settings = Settings::open(folder.path()).unwrap();
+        choose(&mut settings, "frost", "30");
+        let start = chosen(&settings);
+        for (id, frost) in [("glass", 8.0), ("acrylic", 85.0)] {
+            settings.wear(find(id));
+            assert_eq!(chosen(&settings).word("items"), Some("glass"));
+            assert_eq!(chosen(&settings).number("frost"), Some(frost));
+        }
+        choose(&mut settings, "glass", "40");
+        settings.save().unwrap();
+        let mut settings = Settings::open(folder.path()).unwrap();
+        settings.wear(find("nord"));
+        let mut now = chosen(&settings);
+        now.values
+            .insert("theme".into(), Value::Word(themes::FIRST.into()));
+        assert_eq!(now, start);
+
+        // Picked by hand, it stays.
+        settings.wear(find("glass"));
+        choose(&mut settings, "items", "glass");
+        settings.wear(find("nord"));
+        assert_eq!(chosen(&settings).word("items"), Some("glass"));
+    }
+
+    #[test]
+    fn what_a_theme_changed_is_brought_over_with_what_was_before() {
+        let word = |word: &str| Value::Word(word.into());
+        let bring = Bring {
+            values: [
+                ("theme".into(), word("acrylic")),
+                ("items".into(), word("glass")),
+            ]
+            .into(),
+            before: Some([("items".to_owned(), word("terminal"))].into()),
+            ..Bring::default()
+        };
+        let (themes, _) = themes::all(Path::new("no such folder"));
+        let nord = themes.iter().find(|theme| theme.id == "nord").unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let mut settings = Settings::open(folder.path()).unwrap();
+        assert_eq!(settings.bring(&bring), [""; 0]);
+        assert_eq!(chosen(&settings).word("items"), Some("glass"));
+        settings.wear(nord);
+        assert_eq!(chosen(&settings).word("items"), Some("terminal"));
+
+        let mut settings = Settings::open(folder.path()).unwrap();
+        settings.wear(nord);
+        settings.bring(&bring);
+        assert_eq!(chosen(&settings).word("theme"), Some("nord"));
+        assert_eq!(chosen(&settings).word("items"), Some("solid"));
+    }
+
+    #[test]
     fn settings_that_cant_be_read_are_kept_aside() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("settings.toml");
@@ -488,6 +623,7 @@ mod tests {
             values: named(values.into()),
             made_of: [("terminal".to_owned(), named(of_terminal.into()))].into(),
             themes: [("weather".to_owned(), "jade-horse".to_owned())].into(),
+            before: None,
         });
 
         assert_eq!(left, ["glow 1"]);

@@ -1,7 +1,7 @@
 //! Everyone who is talking to the brain, and what it does for them.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use shared::{
@@ -17,6 +17,8 @@ pub enum News {
     Came(u64, UnboundedSender<Tell>),
     Said(u64, Ask),
     Left(u64),
+    /// Something in the themes folder changed.
+    Themes,
 }
 
 pub struct Room {
@@ -33,6 +35,7 @@ pub struct Room {
     /// Said once what changed is saved.
     done: Vec<(u64, u64, Option<String>)>,
     changed: bool,
+    themes_changed: bool,
     is_off: bool,
 }
 
@@ -58,8 +61,13 @@ impl Room {
             next: 0,
             done: Vec::new(),
             changed: false,
+            themes_changed: false,
             is_off: false,
         })
+    }
+
+    pub fn themes_folder(&self) -> &Path {
+        &self.folder
     }
 
     pub fn is_empty(&self) -> bool {
@@ -82,12 +90,16 @@ impl Room {
                 }
             }
             News::Left(id) => self.leave(id),
+            News::Themes => self.themes_changed = true,
         }
     }
 
     /// Saves and tells everyone once, however much was said since the last time.
     pub fn settle(&mut self) {
         let mut unsaved = None;
+        if std::mem::take(&mut self.themes_changed) {
+            self.read_themes_again();
+        }
         if self.changed {
             match self.settings.save() {
                 Ok(()) => self.changed = false,
@@ -214,6 +226,11 @@ impl Room {
                 self.settings
                     .choose_for(app, (with != SAME).then_some(with));
             }
+            (Kind::Theme, None) => {
+                if let Some(theme) = self.themes.iter().find(|theme| theme.id == with) {
+                    self.settings.wear(theme);
+                }
+            }
             _ => self.settings.choose(setting, &setting.value(with)),
         }
         self.changed = true;
@@ -240,7 +257,7 @@ impl Room {
     // One may have been put in the folder since.
     fn read_themes_again(&mut self) -> bool {
         let (themes, troubles) = themes::all(&self.folder);
-        if themes == self.themes {
+        if themes == self.themes && troubles == self.theme_troubles {
             return false;
         }
         (self.themes, self.theme_troubles) = (themes, troubles);
@@ -249,6 +266,9 @@ impl Room {
         let lists: BTreeMap<u64, Vec<Thing>> =
             self.who.keys().map(|id| (*id, self.list(*id))).collect();
         self.tell_all(|id| Tell::List(lists[&id].clone()));
+        // The one that is chosen may have gone, or come back.
+        let chosen = self.chosen();
+        self.tell_all(|_| Tell::Chosen(chosen.clone()));
         true
     }
 

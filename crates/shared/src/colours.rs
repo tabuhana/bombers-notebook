@@ -56,6 +56,16 @@ pub struct Theme {
     pub name: String,
     pub is_light: bool,
     pub palette: Palette,
+    /// Only some themes say so.
+    pub made_of: Option<MadeOf>,
+}
+
+/// What items are made of, by the ids and numbers of the settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MadeOf {
+    pub items: String,
+    pub glass: f64,
+    pub frost: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

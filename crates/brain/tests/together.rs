@@ -209,6 +209,34 @@ fn a_theme_put_in_the_folder_is_there_at_once() {
 }
 
 #[test]
+fn a_theme_put_in_the_folder_shows_in_the_window_by_itself() {
+    let pc = Pc::new();
+    let mut window = pc.window();
+    let has = |window: &Window, id: &str| {
+        let state = window.state.as_ref().unwrap();
+        let on_the_list = shared::find(&state.list, id)
+            .iter()
+            .any(|found| found.name() == "Zebra");
+        on_the_list && state.themes.iter().any(|theme| theme.id == id)
+    };
+    assert!(!has(&window, "zebra"));
+    let own = pc.0.path().join("themes").join("zebra");
+    std::fs::create_dir_all(&own).unwrap();
+    let colours = "background = '#101010'\nforeground = '#eeeeee'";
+    std::fs::write(own.join("colors.toml"), colours).unwrap();
+    window.until("the new theme", |window| has(window, "zebra"));
+}
+
+#[test]
+fn a_glass_theme_goes_and_comes_through_the_real_thing() {
+    let pc = Pc::new();
+    pc.says("theme glass");
+    assert!(pc.says("items").contains("* glass"));
+    pc.says("theme nord");
+    assert!(pc.says("items").contains("* solid"));
+}
+
+#[test]
 fn a_slider_can_send_every_step() {
     let pc = Pc::new();
     let mut window = pc.window();

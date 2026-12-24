@@ -2,10 +2,12 @@
 //! nobody has talked to it for a while.
 
 use std::io::Write;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::Result;
+use notify::{RecursiveMode, Watcher};
 use shared::{BEGAN, Home, Line};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinSet;
@@ -42,6 +44,8 @@ async fn on(home: &Home) -> Result<()> {
     tell(BEGAN)?;
 
     let (say, mut news) = unbounded_channel();
+    // It stops watching when this is dropped.
+    let _watch = watch(room.themes_folder(), say.clone());
     let mut talks = JoinSet::new();
     let mut next = 0;
     while !room.is_off() {
@@ -70,6 +74,15 @@ async fn on(home: &Home) -> Result<()> {
     .await;
     drop(claim);
     Ok(())
+}
+
+// Without it a new theme still shows the next time Bombers is started.
+fn watch(folder: &Path, say: UnboundedSender<News>) -> Option<impl Watcher + use<>> {
+    std::fs::create_dir_all(folder).ok()?;
+    let heard = move |_| drop(say.send(News::Themes));
+    let mut watch = notify::recommended_watcher(heard).ok()?;
+    watch.watch(folder, RecursiveMode::Recursive).ok()?;
+    Some(watch)
 }
 
 async fn talk(id: u64, line: Line, say: UnboundedSender<News>) {

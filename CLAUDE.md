@@ -46,7 +46,10 @@ crates/brain/tests/     the real `bomb` with a real brain and pretend windows
 - Changes that come close together are saved and told once, and `Done` comes after the save.
 - `settings.toml` holds only what the user chose, so what they never touched can get a better start later.
   What isn't understood in it stays. A file that can't be read is kept aside, never written over.
-- Corners, border, gaps and font are remembered by each material.
+- Corners, border, gaps and font are remembered by each material. Glass and frost are glass's only.
+- A theme can say what items are made of, in `happy-mask.toml` beside its colours. The next theme that
+  doesn't say brings back what the user had (`before-theme`), unless they picked a material in between.
+- The user's own themes are in `themes` in its folder, which is watched: a new one shows by itself.
 - Its folder is `.config/bombers` in the user's own folder, or what `BOMBERS_HOME` names. Each
   folder has a brain of its own.
 - A new setting is one entry in `settings.rs`; something new a look can do is one line in `list.rs`.

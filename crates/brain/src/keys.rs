@@ -14,6 +14,7 @@ const FIRST: &[(&str, &str)] = &[
     ("alt-t", "theme"),
     ("alt-n", "open notebook"),
     ("alt-c", "open calendar"),
+    ("f10", "game"),
 ];
 
 /// The user's own come first, and nothing else gets a key they gave away.

@@ -1,0 +1,4 @@
+# What bars, frames and panels are made of in this theme. Glass and frost go from 0 to 100.
+made = "glass"
+glass = 65
+frost = 85

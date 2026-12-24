@@ -87,6 +87,9 @@ pub struct Bring {
     /// An app and its own theme.
     #[serde(default)]
     pub themes: BTreeMap<String, String>,
+    /// What `items`, `glass` and `frost` were before the theme said what they are.
+    #[serde(default)]
+    pub before: Option<BTreeMap<String, Value>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
