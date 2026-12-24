@@ -88,6 +88,7 @@ impl Sounds {
             }
         };
         Mixer {
+            main,
             sounds: self.all.iter().map(level).collect(),
             now: self.now().map(|held| held.sound.id.clone()),
             speakers,
@@ -200,20 +201,23 @@ mod tests {
         sounds.said(1, vec![sound("game", SoundKind::Game, true)]);
         let level = |settings: &Settings| {
             let mixer = sounds.mixer(settings, None);
-            mixer.level("game").unwrap().level
+            mixer.plays_at("game")
         };
+        let unknown = |settings: &Settings| sounds.mixer(settings, None).plays_at("new");
         assert_eq!(level(&settings), 1.0);
         settings.choose_for(settings::VOLUME, "game", Some(&Value::Number(50.0)));
         assert_eq!(level(&settings), 0.25);
         let volume = settings::find(settings::VOLUME).unwrap();
         settings.choose(volume, &Value::Number(50.0));
         assert_eq!(level(&settings), 0.0625);
+        assert_eq!(unknown(&settings), 0.25);
         settings.choose_for(settings::MUTE, "game", Some(&Value::Word("on".into())));
         assert_eq!(level(&settings), 0.0);
         settings.choose_for(settings::MUTE, "game", None);
         let mute = settings::find(settings::MUTE).unwrap();
         settings.choose(mute, &Value::Word("on".into()));
         assert_eq!(level(&settings), 0.0);
+        assert_eq!(unknown(&settings), 0.0);
     }
 
     #[test]

@@ -139,6 +139,6 @@ mod tests {
         }"#;
         let state: State = serde_json::from_str(copy).unwrap();
         assert_eq!(state.list[0].id, "home");
-        assert_eq!(state.mixer, Mixer::default());
+        assert_eq!(state.mixer.plays_at("game"), 1.0);
     }
 }

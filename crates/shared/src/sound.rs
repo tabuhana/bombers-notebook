@@ -48,8 +48,11 @@ pub enum Press {
     Previous,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Mixer {
+    /// From 0 to 1: the main volume and mute, for something that isn't among the sounds yet.
+    pub main: f64,
     pub sounds: Vec<Level>,
     /// The one the play key and the small player are for.
     pub now: Option<String>,
@@ -67,7 +70,23 @@ pub struct Level {
     pub level: f64,
 }
 
+impl Default for Mixer {
+    fn default() -> Self {
+        Self {
+            main: 1.0,
+            sounds: Vec::new(),
+            now: None,
+            speakers: None,
+        }
+    }
+}
+
 impl Mixer {
+    /// How loud to play it, from 0 to 1, whether or not it is known yet.
+    pub fn plays_at(&self, id: &str) -> f64 {
+        self.level(id).map_or(self.main, |level| level.level)
+    }
+
     pub fn level(&self, id: &str) -> Option<&Level> {
         self.sounds.iter().find(|level| level.sound.id == id)
     }
