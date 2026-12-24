@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use shared::{Chosen, Do, Key, Theme, Value};
+use shared::{Chosen, Do, Key, Theme, Value, typed};
 use toml::{Table, Value as Saved};
 
 use crate::{keys, themes};
@@ -22,6 +22,8 @@ pub enum Kind {
     Theme,
     /// Whichever this PC has.
     Speakers,
+    /// Whichever are connected, and which of its models.
+    Ai,
     /// Its id, its name, and what else it can be found by.
     One(&'static [(&'static str, &'static str, &'static str)]),
     Number(f64, f64),
@@ -55,6 +57,12 @@ pub const MUTE: &str = "mute";
 pub const SPEAKERS: &str = "speakers";
 /// Whichever Windows uses.
 pub const USUAL: &str = "usual";
+/// Which AI answers, and with which model.
+pub const AI: &str = "ai";
+pub const NONE: &str = "none";
+pub const AI_LINK: &str = "ai-link";
+pub const AI_AGENT: &str = "ai-agent";
+const AIS: &str = "ais";
 const ITEMS: &str = "items";
 const GLASS: &str = "glass";
 const FROST: &str = "frost";
@@ -182,6 +190,27 @@ pub const ALL: &[Setting] = &[
         starts: Starts::Word(USUAL),
     },
     Setting {
+        id: AI,
+        name: "Your AI",
+        words: "model assistant agent chatgpt claude gemini ollama which",
+        kind: Kind::Ai,
+        starts: Starts::Word(NONE),
+    },
+    Setting {
+        id: AI_LINK,
+        name: "Link can use your AI",
+        words: "allow permission read apps check convert",
+        kind: ON_OR_OFF,
+        starts: Starts::Word(OFF),
+    },
+    Setting {
+        id: AI_AGENT,
+        name: "The Agent pane can use your AI",
+        words: "allow permission talk chat ask",
+        kind: ON_OR_OFF,
+        starts: Starts::Word(OFF),
+    },
+    Setting {
         id: BACKGROUND,
         name: "Run in the background",
         words: "keep running stay on icon clock tray closed",
@@ -198,6 +227,37 @@ pub const ALL: &[Setting] = &[
 ];
 
 const ON_OR_OFF: Kind = Kind::One(&[(ON, "On", "yes"), (OFF, "Off", "no")]);
+
+/// One that is connected. Its key is not here.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ai {
+    pub id: String,
+    pub name: String,
+    pub address: String,
+    pub models: Vec<String>,
+}
+
+impl Ai {
+    pub fn new(name: &str, address: String, models: Vec<String>) -> Self {
+        let name = name.trim();
+        Self {
+            // The first slash is where the model begins.
+            id: typed(name).replace('/', "-"),
+            name: name.into(),
+            address,
+            models,
+        }
+    }
+
+    pub fn with(&self, model: &str) -> String {
+        format!("{}/{model}", self.id)
+    }
+}
+
+/// What only the user can do, in Bombers' own window. An AI or an app would let itself in.
+pub fn is_the_users(id: &str) -> bool {
+    [AI, AI_LINK, AI_AGENT].contains(&id)
+}
 
 pub fn find(id: &str) -> Option<&'static Setting> {
     ALL.iter().find(|setting| setting.id == id)
@@ -245,7 +305,7 @@ impl Setting {
 
     fn fits(&self, value: &Value) -> bool {
         match (&self.kind, value) {
-            (Kind::Theme | Kind::Speakers, Value::Word(_)) => true,
+            (Kind::Theme | Kind::Speakers | Kind::Ai, Value::Word(_)) => true,
             (Kind::One(choices), Value::Word(word)) => choices.iter().any(|(id, ..)| id == word),
             (Kind::Number(least, most), Value::Number(number)) => (*least..=*most).contains(number),
             _ => false,
@@ -420,6 +480,58 @@ impl Settings {
 
     pub fn speakers(&self) -> String {
         self.word(SPEAKERS)
+    }
+
+    pub fn ais(&self) -> Vec<Ai> {
+        let said = self.table(Some(AIS)).into_iter().flatten();
+        let read = |(id, ai): (&String, &Saved)| {
+            let word = |of: &str| Some(ai.get(of)?.as_str()?.to_owned());
+            let models = ai.get("models")?.as_array()?.iter();
+            Some(Ai {
+                id: id.clone(),
+                name: word("name")?,
+                address: word("address")?,
+                models: models.filter_map(|it| Some(it.as_str()?.into())).collect(),
+            })
+        };
+        said.filter_map(read).collect()
+    }
+
+    /// The one that answers, with its model.
+    pub fn ai(&self) -> Option<(Ai, String)> {
+        let chosen = self.word(AI);
+        let (id, model) = chosen.split_once('/')?;
+        let ai = self.ais().into_iter().find(|ai| ai.id == id)?;
+        ai.models
+            .iter()
+            .any(|known| known == model)
+            .then(|| (ai, model.into()))
+    }
+
+    pub fn connect(&mut self, ai: &Ai) {
+        let mut saved = Table::new();
+        saved.insert("name".into(), ai.name.clone().into());
+        saved.insert("address".into(), ai.address.clone().into());
+        saved.insert("models".into(), ai.models.clone().into());
+        inner(&mut self.said, AIS).insert(ai.id.clone(), saved.into());
+        // With more models than one it costs the user's money, so they pick.
+        if self.ai().is_none() {
+            let only = <&[String; 1]>::try_from(ai.models.as_slice());
+            let chosen = only.map_or(NONE.into(), |[model]| ai.with(model));
+            self.put(None, AI, &Value::Word(chosen));
+        }
+    }
+
+    pub fn disconnect(&mut self, id: &str) {
+        inner(&mut self.said, AIS).remove(id);
+        if self.ai().is_none() {
+            self.said.remove(AI);
+        }
+        // The next one can be somewhere else entirely, so nothing is let in to it already.
+        if self.ais().is_empty() {
+            self.said.remove(AI_LINK);
+            self.said.remove(AI_AGENT);
+        }
     }
 
     fn value_for(&self, id: &str, one: Option<&str>) -> Option<Value> {

@@ -13,6 +13,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 
+use crate::asker::Asker;
 use crate::desktop::{Desktop, desktop};
 use crate::room::{News, Room};
 use crate::speakers;
@@ -62,7 +63,7 @@ async fn on(
         return tell(BEGAN);
     };
     let door = door(home).await?;
-    let mut room = Room::open(home)?;
+    let mut room = Room::open(home, say.clone())?;
     tell(BEGAN)?;
 
     // Both stop watching when they are dropped.
@@ -128,11 +129,15 @@ fn watch(folder: &Path, say: UnboundedSender<News>) -> Option<impl Watcher + use
 
 async fn talk(id: u64, line: Line, say: UnboundedSender<News>) {
     let Line {
+        process,
         mut hears,
         mut tells,
     } = line;
     let (tell, mut told) = unbounded_channel();
-    if say.send(News::Came(id, tell)).is_err() {
+    if say
+        .send(News::Came(id, tell, process.and_then(Asker::of)))
+        .is_err()
+    {
         return;
     }
     let listen = async {

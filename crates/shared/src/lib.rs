@@ -1,6 +1,7 @@
 //! What Bombers' brain and whatever talks to it both need: the list, the messages,
 //! the search, and the line between them.
 
+mod ai;
 mod colours;
 mod find;
 mod home;
@@ -12,6 +13,7 @@ pub mod sound;
 mod start;
 mod talk;
 
+pub use ai::{NewAi, Question, Secret, Speaker, Turn};
 pub use colours::{Colour, MadeOf, Palette, Theme};
 pub use find::{Found, find};
 pub use home::{FOLDER, Home};

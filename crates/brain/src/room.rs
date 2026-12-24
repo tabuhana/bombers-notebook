@@ -7,12 +7,14 @@ use std::process::Child;
 
 use anyhow::{Context, Result};
 use shared::{
-    Ask, By, Choice, Chosen, Do, Home, Key, Look, Mixer, Press, SAME, SPEAKS, State, Tell, Theme,
-    Thing, VERSION, Wrong,
+    Ask, By, Choice, Chosen, Do, Home, Key, Look, Mixer, NewAi, Press, Question, SAME, SPEAKS,
+    State, Tell, Theme, Thing, VERSION, Wrong,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::list::{Here, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, list};
+use crate::answers::{Answers, Found};
+use crate::asker::Asker;
+use crate::list::{DISCONNECT, Here, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, list};
 use crate::mixer::{Pressed, Sounds};
 use crate::play_key::Playing;
 use crate::settings::{self, Kind, Settings};
@@ -20,9 +22,14 @@ use crate::startup::Startup;
 use crate::{open, speakers, themes};
 
 pub enum News {
-    Came(u64, UnboundedSender<Tell>),
+    /// With which of Bombers' own programs it is, if it is one.
+    Came(u64, UnboundedSender<Tell>, Option<Asker>),
     Said(u64, Ask),
     Left(u64),
+    /// What there was at the address of an AI that somebody is connecting.
+    Found(u64, u64, Result<Box<Found>, String>),
+    /// An AI said the last of it.
+    Answered(u64, u64, Option<String>),
     /// Something in the themes folder changed.
     Themes,
     /// Some were plugged in or out.
@@ -41,6 +48,7 @@ pub struct Room {
     themes: Vec<Theme>,
     theme_troubles: Vec<String>,
     sounds: Sounds,
+    answers: Answers,
     speakers: Vec<Choice>,
     /// What everyone knows of it.
     mixer: Mixer,
@@ -65,6 +73,7 @@ pub struct Room {
 
 struct Who {
     tell: UnboundedSender<Tell>,
+    asker: Option<Asker>,
     /// Knows everything so far. Before that, news of a change would come first.
     is_greeted: bool,
     look: Option<Look>,
@@ -74,9 +83,10 @@ type Trouble = Option<String>;
 
 const NEWER: &str = "A newer Bombers is already open";
 const OLDER: &str = "An older Bombers is still running. Open the new one, and it makes room";
+const ONLY_THE_USER: &str = "Only you can change that, in Bombers' own window";
 
 impl Room {
-    pub fn open(home: &Home) -> Result<Self> {
+    pub fn open(home: &Home, say: UnboundedSender<News>) -> Result<Self> {
         let folder = home.folder.join("themes");
         let (themes, theme_troubles) = themes::all(&folder);
         let mut room = Self {
@@ -86,6 +96,7 @@ impl Room {
             themes,
             theme_troubles,
             sounds: Sounds::default(),
+            answers: Answers::new(home, say),
             speakers: speakers::all(),
             mixer: Mixer::default(),
             who: BTreeMap::new(),
@@ -188,9 +199,10 @@ impl Room {
 
     pub fn hear(&mut self, news: News) {
         match news {
-            News::Came(id, tell) => {
+            News::Came(id, tell, asker) => {
                 let who = Who {
                     tell,
+                    asker,
                     is_greeted: false,
                     look: None,
                 };
@@ -203,6 +215,15 @@ impl Room {
                 }
             }
             News::Left(id) => self.leave(id),
+            News::Found(id, n, found) => {
+                let trouble = found.and_then(|found| self.connect(*found)).err();
+                self.done.push((id, n, trouble));
+            }
+            News::Answered(id, n, trouble) => {
+                if self.answers.has_ended(id, n) {
+                    self.done.push((id, n, trouble));
+                }
+            }
             News::Themes => self.themes_changed = true,
             News::Speakers => self.speakers_changed = true,
             News::Press(press) => self.pass_press(self.sounds.press(press)),
@@ -269,6 +290,18 @@ impl Room {
             },
             Ask::Key { n, what, key } => (n, self.give_key(id, &what, key.as_ref())),
             Ask::Show { n } => (n, self.show()),
+            Ask::Connect { n, ai } => match self.look_at(id, n, ai) {
+                Ok(()) => return,
+                Err(why) => (n, Some(why)),
+            },
+            Ask::Question { n, question } => match self.ask_ai(id, n, question) {
+                Ok(()) => return,
+                Err(why) => (n, Some(why)),
+            },
+            Ask::Stop { n } => {
+                self.answers.stop(|who, of, _, _| (who, of) == (id, n));
+                return self.tell_stopped();
+            }
         };
         self.done.push((id, n, trouble));
     }
@@ -307,6 +340,8 @@ impl Room {
 
     fn leave(&mut self, id: u64) {
         self.who.remove(&id);
+        self.answers.stop(|who, _, _, _| who == id);
+        self.answers.stopped.retain(|(who, _)| *who != id);
         if self.in_use == Some(id) {
             let mut looks = self.who.iter().filter(|(_, who)| who.look.is_some());
             self.in_use = looks.next_back().map(|(id, _)| *id);
@@ -337,12 +372,19 @@ impl Room {
             Ok(thing) => thing,
             Err(why) => return Some(Some(why.to_string())),
         };
+        if self.isnt_theirs(id, &what.id) {
+            return Some(Some(ONLY_THE_USER.into()));
+        }
         match thing.by {
             By::Look => self.pass_on(id, n, what),
             By::Bombers if what.id == QUIT => {
                 self.quit();
                 Some(None)
             }
+            By::Bombers if what.id == DISCONNECT => Some(
+                self.disconnect(what.with.as_deref().unwrap_or_default())
+                    .err(),
+            ),
             By::Bombers => {
                 let press = match what.id.as_str() {
                     PLAY_PAUSE => self.sounds.play_or_pause(),
@@ -414,7 +456,71 @@ impl Room {
             _ => self.settings.choose(setting, &setting.value(with)),
         }
         self.changed = true;
+        if settings::is_the_users(setting.id) && with != settings::ON {
+            self.answers
+                .stop(|_, _, asker, _| asker.switch() == setting.id);
+            self.tell_stopped();
+        }
         None
+    }
+
+    fn isnt_theirs(&self, id: u64, what: &str) -> bool {
+        let asker = self.who.get(&id).and_then(|who| who.asker);
+        let is_the_users = settings::is_the_users(what) || what == DISCONNECT;
+        is_the_users && asker != Some(Asker::Window)
+    }
+
+    fn look_at(&self, id: u64, n: u64, ai: NewAi) -> Result<(), String> {
+        if self.isnt_theirs(id, settings::AI) {
+            return Err(ONLY_THE_USER.into());
+        }
+        self.answers.look_at(id, n, ai)
+    }
+
+    fn connect(&mut self, found: Found) -> Result<(), String> {
+        let Found { ai, key } = found;
+        // What it is still saying came from the one before.
+        self.answers.stop(|_, _, _, of| of == ai.id);
+        self.tell_stopped();
+        self.answers.keep(&ai, key)?;
+        self.settings.connect(&ai);
+        self.changed = true;
+        self.tell_lists();
+        Ok(())
+    }
+
+    fn disconnect(&mut self, ai: &str) -> Result<(), String> {
+        self.answers.stop(|_, _, _, of| of == ai);
+        self.tell_stopped();
+        self.answers.forget(ai)?;
+        self.settings.disconnect(ai);
+        self.changed = true;
+        self.tell_lists();
+        Ok(())
+    }
+
+    fn ask_ai(&mut self, id: u64, n: u64, question: Question) -> Result<(), String> {
+        let who = self.who.get(&id);
+        let asker = who.and_then(|who| who.asker);
+        let (Some(who), Some(asker)) = (who, asker) else {
+            return Err("Only Bombers' own programs can use your AI".into());
+        };
+        if self.settings.ais().is_empty() {
+            return Err("No AI is connected yet".into());
+        }
+        if !self.settings.is_on(asker.switch()) {
+            return Err("It can't use your AI until you turn that on in the settings".into());
+        }
+        let ai = self.settings.ai();
+        let (ai, model) = ai.ok_or("Choose first which AI answers, in the settings")?;
+        let tell = who.tell.clone();
+        self.answers.ask((id, n), asker, &ai, model, question, tell)
+    }
+
+    fn tell_stopped(&mut self) {
+        let stopped = std::mem::take(&mut self.answers.stopped).into_iter();
+        let told = stopped.map(|(id, n)| (id, n, Some("The answer was stopped".into())));
+        self.done.extend(told);
     }
 
     fn start_with_windows(&self, is_on: bool) -> Result<()> {
@@ -428,6 +534,9 @@ impl Room {
     }
 
     fn give_key(&mut self, id: u64, what: &Do, key: Option<&Key>) -> Trouble {
+        if self.isnt_theirs(id, &what.id) {
+            return Some(ONLY_THE_USER.into());
+        }
         let list = self.list(id);
         let what = &what.clone().named(&list);
         match what.check(&list) {
@@ -473,6 +582,7 @@ impl Room {
             themes: &self.themes,
             speakers: &self.speakers,
             sounds: &self.sounds.choices(),
+            ais: &self.settings.ais(),
         };
         list(here, look)
     }
@@ -500,14 +610,19 @@ mod tests {
     use super::*;
     use tokio::sync::mpsc::unbounded_channel;
 
+    fn open(folder: &Path) -> Room {
+        let (say, _) = unbounded_channel();
+        Room::open(&Home::new(folder.into()).unwrap(), say).unwrap()
+    }
+
     #[test]
     fn the_first_thing_anyone_hears_is_everything() {
         let folder = tempfile::tempdir().unwrap();
-        let mut room = Room::open(&Home::new(folder.path().into()).unwrap()).unwrap();
+        let mut room = open(folder.path());
         let (one, _heard) = unbounded_channel();
         let (two, mut hears) = unbounded_channel();
-        room.hear(News::Came(1, one));
-        room.hear(News::Came(2, two));
+        room.hear(News::Came(1, one, None));
+        room.hear(News::Came(2, two, None));
         let what = Do::new("corners").with("3");
         room.hear(News::Said(1, Ask::Do { n: 1, what }));
         room.settle();
@@ -523,11 +638,11 @@ mod tests {
     #[test]
     fn with_nobody_there_it_stays_only_in_the_background() {
         let folder = tempfile::tempdir().unwrap();
-        let mut room = Room::open(&Home::new(folder.path().into()).unwrap()).unwrap();
+        let mut room = open(folder.path());
         assert!(room.has_icon() && room.is_needed());
 
         let (tell, _told) = unbounded_channel();
-        room.hear(News::Came(1, tell));
+        room.hear(News::Came(1, tell, None));
         let what = Do::new("background").with("off");
         room.hear(News::Said(1, Ask::Do { n: 1, what }));
         assert!(!room.has_icon() && room.is_needed());

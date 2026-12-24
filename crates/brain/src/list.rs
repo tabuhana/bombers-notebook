@@ -2,7 +2,7 @@
 
 use shared::{By, Choice, Look, OPEN, Takes, Theme, Thing};
 
-use crate::settings::{self, Kind, Setting};
+use crate::settings::{self, Ai, Kind, Setting};
 
 /// The built-in parts.
 const PARTS: &[(&str, &str, &str)] = &[
@@ -60,6 +60,7 @@ pub const QUIT: &str = "quit";
 pub const PLAY_PAUSE: &str = "play-pause";
 pub const NEXT: &str = "next";
 pub const PREVIOUS: &str = "previous";
+pub const DISCONNECT: &str = "disconnect";
 
 /// What the brain does itself that is no setting.
 const OWN: &[(&str, &str, &str)] = &[
@@ -80,6 +81,8 @@ pub struct Here<'a> {
     pub speakers: &'a [Choice],
     /// What can be heard.
     pub sounds: &'a [Choice],
+    /// What is connected. With none, nothing of it is on the list.
+    pub ais: &'a [Ai],
 }
 
 /// For a look it is only what that look can do. With none open it is all there is.
@@ -109,8 +112,21 @@ pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
     list.extend(
         settings::ALL
             .iter()
+            .filter(|setting| !here.ais.is_empty() || !settings::is_the_users(setting.id))
             .map(|setting| thing(setting, here, &apps)),
     );
+    if !here.ais.is_empty() {
+        let ais = here.ais.iter();
+        let ais = ais.map(|ai| Choice::new(&ai.id, &ai.name, &ai.address));
+        list.push(Thing {
+            id: DISCONNECT.into(),
+            name: "Disconnect an AI".into(),
+            words: "remove forget key sign out".into(),
+            by: By::Bombers,
+            takes: Takes::One(ais.collect()),
+            of: Vec::new(),
+        });
+    }
     list.extend(OWN.iter().map(|(id, name, words)| Thing {
         id: (*id).into(),
         name: (*name).into(),
@@ -168,6 +184,16 @@ fn thing(setting: &Setting, here: Here, apps: &[Choice]) -> Thing {
             let usual = Choice::new(settings::USUAL, "The usual ones", "windows default");
             Takes::One([&[usual], here.speakers].concat())
         }
+        Kind::Ai => {
+            let none = Choice::new(settings::NONE, "None", "off no");
+            let ais = here.ais.iter().flat_map(|ai| {
+                let named = |model: &String| {
+                    Choice::new(&ai.with(model), &format!("{} {model}", ai.name), "model")
+                };
+                ai.models.iter().map(named)
+            });
+            Takes::One(std::iter::once(none).chain(ais).collect())
+        }
     };
     Thing {
         id: setting.id.into(),
@@ -194,13 +220,20 @@ mod tests {
             themes,
             speakers: &[],
             sounds: &[],
+            ais: &[],
         }
     }
 
     #[test]
     fn everything_is_typed_one_way_and_nothing_twice() {
         let (themes, _) = crate::themes::all(Path::new("no such folder"));
-        let list = list(here(&themes), None);
+        let ai = Ai::new("My own", "http://localhost/v1".into(), vec!["one".into()]);
+        let ais = &[ai];
+        let here = Here {
+            ais,
+            ..here(&themes)
+        };
+        let list = list(here, None);
         let ids: BTreeSet<_> = list.iter().map(|thing| &thing.id).collect();
         assert_eq!(ids.len(), list.len());
         for thing in &list {

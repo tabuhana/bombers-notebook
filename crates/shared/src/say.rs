@@ -5,10 +5,10 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Choice, Do, Key, Mixer, Press, Sound, Theme, Thing};
+use crate::{Choice, Do, Key, Mixer, NewAi, Press, Question, Sound, Theme, Thing};
 
 /// Goes up when a message changes in a way the other side can't read.
-pub const SPEAKS: u32 = 4;
+pub const SPEAKS: u32 = 5;
 /// Of Bombers as a whole, with its window. Every one the user gets has the next number.
 pub const VERSION: u32 = 18;
 
@@ -35,6 +35,12 @@ pub enum Ask {
     /// Everything of the sender's that can be heard, in place of what it said before. Said
     /// again after every `State`. The answer is a `Mixer`, when something changed.
     Sounds(Vec<Sound>),
+    /// Only from Bombers' own window. `Done` comes once the AI has said which models it has.
+    Connect { n: u64, ai: NewAi },
+    /// Something for the person's AI. The answer comes in `Words`, and `Done` after the last.
+    Question { n: u64, question: Question },
+    /// The answer to that question isn't needed any more.
+    Stop { n: u64 },
     /// A look's answer to a `Do` it was told.
     Done { n: u64, trouble: Option<String> },
 }
@@ -52,6 +58,11 @@ pub enum Tell {
     Press {
         id: String,
         press: Press,
+    },
+    /// The next piece of an AI's answer.
+    Words {
+        n: u64,
+        words: String,
     },
     /// For a look: come to the front.
     Show,

@@ -14,6 +14,8 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader, Lines, Rea
 use crate::Home;
 
 pub struct Line {
+    /// The program on the other side, by the number Windows gave it.
+    pub process: Option<u32>,
     pub hears: Hears,
     pub tells: Tells,
 }
@@ -50,8 +52,10 @@ impl Line {
     }
 
     fn over(stream: Stream) -> Self {
+        let process = stream.peer_creds().ok().and_then(|other| other.pid());
         let stream = Arc::new(stream);
         Self {
+            process,
             hears: Hears(BufReader::new(Shared(stream.clone())).lines()),
             tells: Tells(stream),
         }

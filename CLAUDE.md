@@ -1,7 +1,7 @@
 # CLAUDE.md: Bombers, the brain
 
 Bombers itself, the application: what it can do, keys, settings and themes, sound,
-staying on in the background, and later what is open, the user's own AI connection, and the one installer. It holds the logic and has no
+the user's own AI connection, staying on in the background, and later what is open and the one installer. It holds the logic and has no
 look. Happy Mask (`../happy-mask`) is the look. Termina, Communion and Link stay whole
 without it and don't know about each other. The user's calls, kept apart from
 suggestions, and what comes next: `../docs/features/bombers-notebook.md`.
@@ -17,6 +17,7 @@ crates/shared/src/      what the brain and whatever talks to it both use. Happy 
   find.rs               the search
   colours.rs            a theme, filled in
   say.rs                the messages
+  ai.rs                 what is said about the person's own AI
   sound.rs, sound.js    what can be heard, and the script that sets a web page's level
   home.rs, line.rs      the folder, and the line on this PC
   start.rs              reaching the brain, and starting it
@@ -29,12 +30,16 @@ crates/brain/src/       `bombers.exe`
   mixer.rs              how loud each thing should be, and which one the play key is for
   speakers.rs           which speakers this PC has
   play_key.rs           the play key, and what Windows shows of what is playing
+  ai.rs                 talking to an AI, over the internet or on this PC
+  answers.rs            what it is being asked, and by whom
+  locked.rs             the keys, in Windows' own password store
+  asker.rs              which of Bombers' own programs is talking
   room.rs               everyone talking to the brain, and what it does for them
   stay.rs               the brain while it is on
   open.rs               opening Bombers, and starting the look
   desktop.rs            the icon by the clock, and all talk with Windows' own windows
   startup.rs            starting with Windows
-crates/brain/tests/     the real program with a real brain and pretend windows
+crates/brain/tests/     the real program with a real brain, pretend windows and a pretend AI
 ```
 
 ## How it works
@@ -75,6 +80,18 @@ crates/brain/tests/     the real program with a real brain and pretend windows
   play key for itself.
 - Only the user's own Bombers takes the play key, never one with a folder from `BOMBERS_HOME`.
 - `Thing.of` is what it can be done for one of: apps for the theme, what can be heard for volume and mute.
+- Bombers asks the AI itself (`Ask::Question`, then `Tell::Words` and `Done`). A tool never gets the key, only the
+  answer, and gets none while its switch (`ai-link`, `ai-agent`) is off. Both start off. Turning one off, or
+  disconnecting, stops an answer halfway. With the last AI gone they are all off again.
+- Which tool is asking is what Windows says the program is, and it has to lie beside `bombers.exe`. What it says
+  of itself counts for nothing.
+- Only Bombers' own window can connect an AI, choose one or turn a switch on (`is_the_users`). When an AI can do
+  things from the list, Happy Mask must never pass those on for it.
+- A key is kept in Windows' password store with the one address it is for, and goes nowhere else: no redirects, and
+  no plain http except to this PC. It is a `Secret`, which prints as nothing. It comes in with `Ask::Connect` and
+  is never typed as a line, because lines are kept.
+- With no AI connected, nothing of it is on the list. That is also how a look knows whether to show the Agent icon.
+- Which ways of connecting each maker allows is in the brief. Nobody's plan is used unless its maker says it can be.
 - A new setting is one entry in `settings.rs`; something new a look can do is one line in `list.rs`.
 - `SPEAKS` goes up when a message changes so that the other side can't read it.
 - `VERSION` goes up with every version the user gets, also when only Happy Mask changed: change that one line first.
@@ -89,6 +106,7 @@ crates/brain/tests/     the real program with a real brain and pretend windows
 - No comments except a short why. Small files, plain names, nothing nobody asked for.
 - Every piece has a test, in a folder of its own. A correction from the user becomes a check.
 - Nothing in a theme is ever run.
+- Tests never talk to a real AI, and take what they put in Windows' password store out again.
 - Tests make no sound, and change none of Windows' own. The one that takes the PC's play key for a moment is run
   by hand: `cargo test -p bombers-brain --lib -- --ignored`.
 - What is on the list, and which keys there are, is settled with the user.
