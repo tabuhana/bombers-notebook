@@ -12,6 +12,9 @@ pub struct Thing {
     /// What else it can be found by.
     pub words: String,
     pub by: By,
+    /// What it is, or what each of its choices is.
+    #[serde(default)]
+    pub sort: Sort,
     pub takes: Takes,
     /// What it can be done for one of, instead of for everything.
     #[serde(default)]
@@ -24,6 +27,19 @@ pub struct Thing {
 pub enum By {
     Bombers,
     Look,
+}
+
+/// For a menu, to put what belongs together under one name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sort {
+    Part,
+    Game,
+    /// Added with Link.
+    Added,
+    #[default]
+    Action,
+    Setting,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -40,6 +56,9 @@ pub struct Choice {
     pub name: String,
     #[serde(default)]
     pub words: String,
+    /// A file on this PC, for one that brings its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 impl Choice {
@@ -48,6 +67,7 @@ impl Choice {
             id: id.into(),
             name: name.into(),
             words: words.into(),
+            picture: None,
         }
     }
 }
@@ -251,6 +271,7 @@ mod tests {
             name: "Theme".into(),
             words: String::new(),
             by: By::Bombers,
+            sort: Sort::Action,
             takes: Takes::One(vec![Choice::new("nord", "Nord", "")]),
             of: vec![Choice::new("gifts", "Gift ideas", "")],
         }];
@@ -276,6 +297,7 @@ mod tests {
             name: id.into(),
             words: String::new(),
             by: By::Look,
+            sort: Sort::Action,
             takes: Takes::One(vec![choice]),
             of: vec![gifts()],
         };
@@ -297,6 +319,7 @@ mod tests {
             name: id.into(),
             words: String::new(),
             by: By::Bombers,
+            sort: Sort::Action,
             takes,
             of: of.iter().map(|id| Choice::new(id, id, "")).collect(),
         };

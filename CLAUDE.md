@@ -113,6 +113,9 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   changes. What nobody looks at isn't read. A locked section answers `Seen::Locked`, and nothing more.
 - The forecast is Open-Meteo's, which asks to be named beside it. It hears nothing but the town the user picked, and
   is asked again after half an hour, only while the weather is on a screen. No town is ever guessed.
+- With a `pretend.json` in a folder that isn't the user's own, everything on the screen is answered from it: no
+  internet, no sound. It is a list of `{"see": ..., "seen": ...}`, as in `Tell::Seen`.
+- What is in the bar at the bottom is kept here (`Chosen.bar`), as lines that could be typed.
 - A number this PC doesn't tell is left out, never made up. A processor's heat only counts once it has moved.
 - `lock` without a PIN has the look open `locks`, where one is made.
 - Anyone may close (`lock`). While all of Bombers is closed only what is in `WHILE_LOCKED` is done.

@@ -72,6 +72,15 @@ const FROST: &str = "frost";
 const BEFORE: &str = "before-theme";
 pub const THEME: &str = "theme";
 const KEYS: &str = "keys";
+const BAR: &str = "bar";
+/// What is in the bar at the bottom until the user changes it.
+const FIRST_BAR: &[&str] = &[
+    "apps",
+    "open notebook",
+    "open terminal",
+    "open music",
+    "game",
+];
 
 pub const ALL: &[Setting] = &[
     Setting {
@@ -454,6 +463,7 @@ impl Settings {
             themes: own,
             keys,
             first_keys: keys::first(),
+            bar: self.bar(),
             troubles,
         }
     }
@@ -599,6 +609,28 @@ impl Settings {
             let key = key.as_str().and_then(|key| key.parse().ok());
             !Do::read(line).is_some_and(|line| is(&line, key.as_ref()))
         });
+    }
+
+    pub fn bar(&self) -> Vec<Do> {
+        let own = self.said.get(BAR).and_then(Saved::as_array);
+        match own {
+            Some(own) => own
+                .iter()
+                .filter_map(|line| Do::read(line.as_str()?))
+                .collect(),
+            None => FIRST_BAR.iter().filter_map(|line| Do::read(line)).collect(),
+        }
+    }
+
+    /// An empty one stays empty. None is as it came.
+    pub fn keep_bar(&mut self, bar: Option<&[Do]>) {
+        match bar {
+            Some(bar) => {
+                let bar: Vec<String> = bar.iter().map(ToString::to_string).collect();
+                self.said.insert(BAR.into(), bar.into());
+            }
+            None => drop(self.said.remove(BAR)),
+        }
     }
 
     pub fn is_on(&self, id: &str) -> bool {
@@ -829,5 +861,21 @@ mod tests {
         settings.save().unwrap();
         let saved = std::fs::read_to_string(&file).unwrap();
         assert!(saved.contains("later") && saved.contains("gone"), "{saved}");
+    }
+
+    #[test]
+    fn the_bar_is_as_it_came_until_it_is_changed_and_an_empty_one_stays_empty() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut settings = Settings::open(folder.path()).unwrap();
+        assert_eq!(settings.bar().len(), FIRST_BAR.len());
+        let own = [Do::new("open").with("terminal"), Do::new("home")];
+        settings.keep_bar(Some(&own));
+        settings.save().unwrap();
+        let mut settings = Settings::open(folder.path()).unwrap();
+        assert_eq!(settings.bar(), own);
+        settings.keep_bar(Some(&[]));
+        assert!(settings.bar().is_empty());
+        settings.keep_bar(None);
+        assert_eq!(settings.bar().len(), FIRST_BAR.len());
     }
 }

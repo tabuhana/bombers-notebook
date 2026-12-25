@@ -149,6 +149,8 @@ pub struct Track {
     pub from: String,
     pub song: Song,
     pub album: Option<String>,
+    /// A picture, always a file on this PC.
+    pub cover: Option<String>,
     /// In seconds. A station has none.
     pub length: Option<f64>,
 }

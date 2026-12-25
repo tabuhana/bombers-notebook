@@ -355,6 +355,7 @@ impl Room {
                 self.changed = true;
                 (n, None)
             }
+            Ask::Bar { n, bar } => (n, self.arrange_bar(id, bar)),
             Ask::Show { n } => (n, self.show()),
             Ask::Connect { n, ai } => match self.look_at(id, n, ai) {
                 Ok(()) => return,
@@ -574,6 +575,7 @@ impl Room {
             Ask::Key { n, .. }
             | Ask::FirstKey { n, .. }
             | Ask::FirstKeys { n }
+            | Ask::Bar { n, .. }
             | Ask::Connect { n, .. } => Some(*n),
             _ => None,
         }
@@ -696,6 +698,27 @@ impl Room {
             return Some(why);
         }
         self.settings.first_key(what);
+        self.changed = true;
+        None
+    }
+
+    fn arrange_bar(&mut self, id: u64, bar: Option<Vec<Do>>) -> Trouble {
+        let list = self.list(id);
+        let before = self.settings.bar();
+        let mut new: Vec<Do> = Vec::new();
+        for line in bar.iter().flatten() {
+            let line = line.clone().named(&list);
+            // What is gone for now can stay where it was.
+            if !before.contains(&line)
+                && let Err(why) = line.check(&list)
+            {
+                return Some(why.to_string());
+            }
+            if !new.contains(&line) {
+                new.push(line);
+            }
+        }
+        self.settings.keep_bar(bar.map(|_| new).as_deref());
         self.changed = true;
         None
     }

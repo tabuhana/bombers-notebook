@@ -1,6 +1,6 @@
 //! The one list of everything Bombers can do.
 
-use shared::{By, Choice, Look, OPEN, Takes, Theme, Thing};
+use shared::{By, Choice, Look, OPEN, Sort, Takes, Theme, Thing};
 
 use crate::settings::{self, Ai, Kind, Setting};
 
@@ -28,7 +28,7 @@ const PARTS: &[(&str, &str, &str)] = &[
 const LOOKS: &[(&str, &str, &str, bool)] = &[
     ("home", "Home", "desktop board start", false),
     (OPEN, "Open", "app show part start", true),
-    ("play", "Play", "game start", true),
+    (PLAY, "Play", "game start", true),
     (
         "game",
         "Games",
@@ -85,6 +85,7 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
     ),
 ];
 
+const PLAY: &str = "play";
 pub const QUIT: &str = "quit";
 pub const LOCK: &str = "lock";
 /// Where the user makes a PIN and says what is locked.
@@ -133,6 +134,11 @@ pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
             name: (*name).into(),
             words: (*words).into(),
             by: By::Look,
+            sort: match *id {
+                OPEN => Sort::Part,
+                PLAY => Sort::Game,
+                _ => Sort::Action,
+            },
             takes: match chooses {
                 false => Takes::Nothing,
                 true => Takes::One(choices(id, offers)),
@@ -157,6 +163,7 @@ pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
             name: "Disconnect an AI".into(),
             words: "remove forget key sign out".into(),
             by: By::Bombers,
+            sort: Sort::Action,
             takes: Takes::One(ais.collect()),
             of: Vec::new(),
         });
@@ -166,6 +173,7 @@ pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
         name: (*name).into(),
         words: (*words).into(),
         by: By::Bombers,
+        sort: Sort::Action,
         takes: Takes::Nothing,
         of: Vec::new(),
     }));
@@ -234,6 +242,7 @@ fn thing(setting: &Setting, here: Here, apps: &[Choice]) -> Thing {
         name: setting.name.into(),
         words: setting.words.into(),
         by: By::Bombers,
+        sort: Sort::Setting,
         takes,
         of: match setting.id {
             settings::THEME => apps.to_vec(),

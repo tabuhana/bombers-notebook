@@ -195,7 +195,7 @@ fn is_within(typed: &[char], letters: &[char]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{By, Takes};
+    use crate::{By, Sort, Takes};
 
     fn thing(id: &str, name: &str, words: &str, choices: &[&str]) -> Thing {
         let choices = choices.iter();
@@ -207,6 +207,7 @@ mod tests {
             name: name.into(),
             words: words.into(),
             by: By::Bombers,
+            sort: Sort::Action,
             takes: match choices.is_empty() {
                 true => Takes::Nothing,
                 false => Takes::One(choices),

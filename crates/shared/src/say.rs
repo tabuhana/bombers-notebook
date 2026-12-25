@@ -43,6 +43,8 @@ pub enum Ask {
     FirstKey { n: u64, what: Do, from: Option<Do> },
     /// Puts all of them back.
     FirstKeys { n: u64 },
+    /// All that is in the bar at the bottom, from left to right. None is as it came.
+    Bar { n: u64, bar: Option<Vec<Do>> },
     /// Brings the window to the front, or opens it.
     Show { n: u64 },
     /// Only from Bombers' own window. The user's PIN goes with it, except for the first one
@@ -142,6 +144,10 @@ pub struct Chosen {
     /// What each key did when Bombers came.
     #[serde(default)]
     pub first_keys: BTreeMap<Key, Do>,
+    /// What is in the bar at the bottom, from left to right. Something that is gone from the
+    /// list stays in it, for when it is back.
+    #[serde(default)]
+    pub bar: Vec<Do>,
     /// What couldn't be read, in plain words.
     pub troubles: Vec<String>,
 }

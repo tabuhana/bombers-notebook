@@ -2,8 +2,9 @@
 //! looks at is kept up.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use serde::Deserialize;
 use shared::see::{See, Seen, Town};
 use shared::{Home, Lock, Tell};
 use tokio::sync::mpsc::UnboundedSender;
@@ -21,12 +22,46 @@ pub struct Showing {
     /// The last there was of what is running.
     known: BTreeMap<See, Seen>,
     lock: Lock,
+    pretend: Option<Pretend>,
 }
 
 /// It ends when it is dropped.
 enum Running {
     Monitor(#[expect(dead_code, reason = "it is only kept")] monitor::Watch),
     Task(AbortHandle),
+    Pretend,
+}
+
+/// Answers from a file, so that a test needs no internet, makes no sound and always sees the
+/// same. Never in the user's own folder.
+struct Pretend(Result<BTreeMap<See, Seen>, String>);
+
+const PRETEND: &str = "pretend.json";
+
+#[derive(Deserialize)]
+struct Pretended {
+    see: See,
+    seen: Seen,
+}
+
+impl Pretend {
+    fn read(folder: &Path) -> Option<Self> {
+        let said = std::fs::read_to_string(folder.join(PRETEND)).ok()?;
+        let said: serde_json::Result<Vec<Pretended>> = serde_json::from_str(&said);
+        let said = said.map(|all| all.into_iter().map(|one| (one.see, one.seen)).collect());
+        Some(Self(
+            said.map_err(|why| format!("{PRETEND} can't be read: {why}")),
+        ))
+    }
+
+    fn of(&self, see: &See) -> Seen {
+        match &self.0 {
+            Ok(all) => all.get(see).cloned().unwrap_or_else(|| {
+                Seen::Trouble(format!("{PRETEND} has nothing for {}", see.section()))
+            }),
+            Err(why) => Seen::Trouble(why.clone()),
+        }
+    }
 }
 
 impl Drop for Running {
@@ -46,6 +81,9 @@ impl Showing {
             running: BTreeMap::new(),
             known: BTreeMap::new(),
             lock,
+            pretend: (!home.is_the_usual())
+                .then(|| Pretend::read(&home.folder))
+                .flatten(),
         }
     }
 
@@ -132,6 +170,10 @@ impl Showing {
     fn run(&self, see: &See) -> Option<Running> {
         let (say, of) = (self.say.clone(), see.clone());
         let say = move |seen| drop(say.send(News::Seen(of.clone(), Box::new(seen))));
+        if let Some(pretend) = &self.pretend {
+            say(pretend.of(see));
+            return Some(Running::Pretend);
+        }
         let task = match see {
             See::Monitor => {
                 let say = move |looked: anyhow::Result<_>| {
@@ -233,5 +275,25 @@ mod tests {
             panic!("it said something else");
         };
         assert!(matches!(*seen, Seen::Trouble(why) if why.starts_with("Pick a place")));
+    }
+
+    #[tokio::test]
+    async fn a_test_can_say_what_there_is_to_see() {
+        let folder = tempfile::tempdir().unwrap();
+        let said = r#"[{"see": "spectrum", "seen": {"spectrum": [0.5, 1.0]}}]"#;
+        std::fs::write(folder.path().join(PRETEND), said).unwrap();
+        let (say, mut hears) = unbounded_channel();
+        let home = Home::new(folder.path().into()).unwrap();
+        let mut showing = Showing::new(&home, say, Lock::default());
+        showing.said(1, vec![See::Spectrum, See::Monitor]);
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            let Some(News::Seen(_, one)) = hears.recv().await else {
+                panic!("it said something else");
+            };
+            seen.push(*one);
+        }
+        assert!(seen.contains(&Seen::Spectrum(vec![0.5, 1.0])));
+        assert!(seen.iter().any(|one| matches!(one, Seen::Trouble(_))));
     }
 }
