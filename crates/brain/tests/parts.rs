@@ -1,0 +1,223 @@
+//! The built-in parts, with the real program and notes of their own.
+
+mod installed;
+
+use jiff::Zoned;
+use jiff::civil::Date;
+use shared::parts::{
+    Account, Aim, BlockIs, Event, Habit, MOODS, Note, Order, Paid, Piece, Spot, Timing, Write,
+};
+use shared::see::{See, Seen};
+use shared::{Ask, Locking, Secret, Tell};
+
+use installed::{Pc, Tool, says};
+
+const PIN: &str = "pin-73519";
+
+/// Until what is seen is as it should be. What came before doesn't count.
+fn until<T>(tool: &mut Tool, is: impl Fn(&Seen) -> Option<T>) -> T {
+    loop {
+        if let Tell::Seen { seen, .. } = tool.next()
+            && let Some(found) = is(&seen)
+        {
+            return found;
+        }
+    }
+}
+
+fn write(tool: &mut Tool, all: Vec<Write>) -> Result<Vec<Option<String>>, String> {
+    let wanted = tool.say(|n| Ask::Write { n, all });
+    let mut made = Vec::new();
+    loop {
+        match tool.next() {
+            Tell::Wrote { n, ids } if n == wanted => made = ids,
+            Tell::Done { n, trouble } if n == wanted => return trouble.map_or(Ok(made), Err),
+            _ => {}
+        }
+    }
+}
+
+fn event(name: &str, day: Date) -> Write {
+    Write::New(Piece::Event(Event {
+        name: name.into(),
+        day,
+        time: None,
+        until: None,
+        last_day: None,
+        place: None,
+        colour: None,
+        every: None,
+        ends: None,
+        skips: Vec::new(),
+    }))
+}
+
+fn today() -> Date {
+    Zoned::now().date()
+}
+
+#[test]
+fn what_is_written_shows_for_everyone_and_can_be_taken_back() {
+    let pc = Pc::new();
+    let (mut window, mut link) = (pc.window(), pc.link());
+    let day = today();
+    let see = See::Calendar { from: day, to: day };
+    for tool in [&mut window, &mut link] {
+        tool.say(|_| Ask::Sees(vec![see.clone()]));
+    }
+    let made = write(&mut window, vec![event("Dentist", day)]).unwrap();
+    assert!(matches!(&made[..], [Some(_)]));
+    let names = |seen: &Seen| match seen {
+        Seen::Calendar(calendar) => Some(
+            calendar
+                .events
+                .iter()
+                .map(|one| one.is.name.clone())
+                .collect::<Vec<_>>(),
+        ),
+        _ => None,
+    };
+    let has = |seen: &Seen| names(seen).filter(|names| names == &["Dentist"]);
+    until(&mut link, has);
+    let n = window.say(|n| Ask::TakeBack { n, again: false });
+    assert_eq!(window.done(n).1, None);
+    until(&mut link, |seen| names(seen).filter(Vec::is_empty));
+}
+
+#[test]
+fn all_that_is_written_at_once_is_done_or_nothing_is() {
+    let pc = Pc::new();
+    let mut window = pc.window();
+    let day = today();
+    let account = Write::New(Piece::Account(Account {
+        name: "Bank".into(),
+        began: 10_000,
+    }));
+    let paid = Write::New(Piece::Paid(Paid {
+        day,
+        account: "Bank".into(),
+        amount: -350,
+        what_for: None,
+        note: Some("Coffee".into()),
+        to: None,
+    }));
+    let gone = Write::Remove {
+        id: "nothing like it".into(),
+    };
+    let why = write(&mut window, vec![account.clone(), gone]).unwrap_err();
+    says(Some(&why), "isn't there any more");
+    write(&mut window, vec![account, paid]).unwrap();
+    window.say(|_| Ask::Sees(vec![See::Money { from: day, to: day }]));
+    let money = until(&mut window, |seen| match seen {
+        Seen::Money(money) => Some(money.clone()),
+        _ => None,
+    });
+    assert_eq!(money.accounts.len(), 1);
+    assert_eq!((money.accounts[0].now, money.unread), (9_650, 0));
+}
+
+#[test]
+fn a_habit_and_its_aim_are_made_together_and_each_day_is_counted() {
+    let pc = Pc::new();
+    let mut window = pc.window();
+    let day = today();
+    let habit = Write::New(Piece::Habit(Habit {
+        name: "Water".into(),
+        colour: None,
+        unit: Some("glasses".into()),
+    }));
+    let aim = Write::New(Piece::Aim(Aim {
+        habit: "#0".into(),
+        from: day,
+        amount: 4.0,
+        is_most: false,
+        steps: None,
+    }));
+    let tick = |count| Write::Tick {
+        habit: "#0".into(),
+        day,
+        count: Some(count),
+    };
+    write(&mut window, vec![habit, aim, tick(1.0), tick(4.0)]).unwrap();
+    window.say(|_| Ask::Sees(vec![See::Habits { from: day, to: day }]));
+    let habits = until(&mut window, |seen| match seen {
+        Seen::Habits(habits) => Some(habits.clone()),
+        _ => None,
+    });
+    let water = &habits.habits[0];
+    assert_eq!(
+        (water.aims.len(), water.days.len(), water.streak),
+        (1, 1, 1)
+    );
+    assert!(water.days[0].is_met && water.days[0].count == 4.0);
+}
+
+#[test]
+fn a_link_follows_its_page_and_what_is_locked_is_nowhere() {
+    let pc = Pc::new();
+    let mut window = pc.window();
+    let last = |page: Option<&str>| Spot {
+        page: page.map(Into::into),
+        order: Order::Last,
+    };
+    let page = |name: &str| {
+        Write::Note(Note::NewPage {
+            at: last(None),
+            name: name.into(),
+        })
+    };
+    let block = Write::Note(Note::Block {
+        at: last(Some("#1")),
+        text: "See [[Gifts]] soon".into(),
+    });
+    let made = write(&mut window, vec![page("Gifts"), page("Plans"), block]).unwrap();
+    let (gifts, plans) = (made[0].clone().unwrap(), made[1].clone().unwrap());
+    let rename = Note::Rename {
+        page: gifts.clone(),
+        name: "Presents".into(),
+    };
+    write(&mut window, vec![Write::Note(rename)]).unwrap();
+    let both = vec![See::Page { id: plans.clone() }, See::Page { id: gifts }];
+    window.say(|_| Ask::Sees(both));
+    let texts = until(&mut window, |seen| match seen {
+        Seen::Page(Some(page)) if page.id == plans => Some(page.blocks.clone()),
+        _ => None,
+    });
+    assert_eq!(texts[0].is, BlockIs::Text("See [[Presents]] soon".into()));
+
+    let felt = See::Moods {
+        from: today(),
+        to: today(),
+    };
+    let first = Locking::NewPin(Secret::new(PIN));
+    let these = Locking::These([MOODS.to_owned()].into());
+    for to in [first, these] {
+        let pin = Some(Secret::new(PIN));
+        let n = window.say(|n| Ask::Lock { n, pin, to });
+        assert_eq!(window.done(n).1, None);
+    }
+    window.say(|_| Ask::Sees(vec![felt]));
+    until(&mut window, |seen| {
+        matches!(seen, Seen::Locked).then_some(())
+    });
+    let n = window.say(|n| Ask::TakeBack { n, again: false });
+    says(window.done(n).1.as_ref(), "Open what is locked first");
+}
+
+#[test]
+fn a_timer_tells_the_window_when_it_is_over() {
+    let pc = Pc::new();
+    let mut window = pc.window();
+    let to = Timing::Timer {
+        name: "Tea".into(),
+        seconds: 1,
+    };
+    let n = window.say(|n| Ask::Time { n, to });
+    assert_eq!(window.done(n).1, None);
+    loop {
+        if let Tell::Notice(notice) = window.next() {
+            assert_eq!(notice.text, "Tea is done");
+            return;
+        }
+    }
+}

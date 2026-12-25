@@ -19,7 +19,8 @@ crates/shared/src/      what the brain and whatever talks to it both use. Happy 
   say.rs                the messages
   ai.rs                 what is said about the person's own AI
   lock.rs               what is locked, and the one answer to whether something may be shown
-  see.rs                what a look can show of the music, the weather and this PC, and how it changes it
+  see.rs                what a look can show of the parts, the music, the weather and this PC, and how it changes it
+  parts.rs              what is in the built-in parts: calendar, fitness, habits, moods, money, clock, notebook
   sound.rs, sound.js    what can be heard, and the script that sets a web page's level
   home.rs, line.rs      the folder, and the line on this PC
   start.rs              reaching the brain, and starting it
@@ -38,6 +39,10 @@ crates/brain/src/       `bombers.exe`
                         source.rs, aac.rs, net.rs, hls.rs, ts.rs, titles.rs: files and stations, read; resample.rs,
                         stretch.rs, equal.rs: how it sounds; pipe.rs, out.rs: to the speakers; spectrum.rs;
                         files.rs: folders, tags and covers; stations.rs: finding one
+  notes/                the built-in parts, out of the user's notes in Termina. mod.rs: the thread that reads
+                        them; book.rs: what may be read, and every change; set.rs: a piece's details; repeat.rs;
+                        pages.rs: the notebook; meant.rs: what a typed line could be; one file for each part
+  clock.rs, bell.rs     timers, Pomodoro and reminders, and what they sound like
   monitor.rs            how this PC is doing. cards.rs and network.rs ask Windows for a part of it
   ai.rs                 talking to an AI, over the internet or on this PC
   answers.rs            what it is being asked, and by whom
@@ -125,6 +130,18 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - Paused, the speakers are let go after 5 seconds, so that the PC can sleep. A station isn't paused but left.
 - A list from the internet only ever leads to the internet, never to a file on this PC.
 - Stations are from Radio Browser's list, which is free to use. SomaFM's own rules forbid other programs.
+- The parts keep nothing of their own: all of it is notes in Termina, as `tatl` would write them, and the user can
+  type them there. Only timers and Pomodoro are here, in `clock.json`. `TATL_HOME` says where the notes are; a folder
+  from `BOMBERS_HOME` has its own in `termina`. Only `notes/` talks to Termina's library, on one thread.
+- What is asked for in one `Ask::Write` is done together or not at all, and one undo takes it back. `#0` is what its
+  first change made. A detail nobody here knows is kept as it was.
+- Something can be in several places. If one of them, or the thing itself, is in a locked part, it is hidden.
+  Undo is refused while any part is locked, because nobody can tell beforehand what it would bring back.
+- Money is counted in the smallest coin, never in fractions. A line no amount can be read from is counted in
+  `unread`, and never guessed.
+- A timer is an end, never a count, so a PC that slept is right at once. A reminder that was missed rings once.
+- With a look the look shows what rang; otherwise Windows does, by the icon. The name is hidden while Clock is locked.
+- Alt+Space belongs to Bombers only inside its own window. It is never taken from the rest of Windows.
 - With a `pretend.json` in a folder that isn't the user's own, everything on the screen is answered from it: no
   internet, no sound. It is a list of `{"see": ..., "seen": ...}`, as in `Tell::Seen`.
 - What is in the bar at the bottom is kept here (`Chosen.bar`), as lines that could be typed.

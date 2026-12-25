@@ -61,6 +61,8 @@ impl Pc {
         let mut program = Command::new(self.file(name))
             .arg(self.program())
             .env(FOLDER, self.folder.path())
+            // Or the user's own notes would be the ones that are tested.
+            .env_remove("TATL_HOME")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
