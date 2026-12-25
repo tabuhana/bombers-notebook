@@ -8,7 +8,7 @@ use crate::parts::{
     CALENDAR, CLOCK, Calendar, Clock, FITNESS, Food, HABITS, Habits, Line, MONEY, MOODS, Meant,
     Money, Moods, NOTEBOOK, Page, Pages, Workouts,
 };
-use crate::{EVERYTHING, Song};
+use crate::{EVERYTHING, GAMES, Song};
 
 /// Something a look has on the screen right now, small or full.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -40,6 +40,8 @@ pub enum See {
         to: Date,
     },
     Clock,
+    /// When each game was last played.
+    Played,
     /// Every page there is.
     Pages,
     /// One of them, by its id.
@@ -82,6 +84,7 @@ impl See {
             See::Moods { .. } => MOODS,
             See::Money { .. } => MONEY,
             See::Clock => CLOCK,
+            See::Played => GAMES,
             See::Pages | See::Page { .. } | See::Found { .. } => NOTEBOOK,
             See::Meant { .. } => EVERYTHING,
             See::Weather | See::WeatherMap | See::Towns { .. } => "weather",
@@ -101,6 +104,8 @@ pub enum Seen {
     Moods(Moods),
     Money(Money),
     Clock(Clock),
+    /// The last one first.
+    Played(Vec<Played>),
     Pages(Pages),
     /// None when it is gone.
     Page(Option<Page>),
@@ -119,6 +124,16 @@ pub enum Seen {
     Locked,
     /// It can't be had, and why in plain words.
     Trouble(String),
+}
+
+/// Every game that says it can be heard is in it, for as long as it is known.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Played {
+    /// The one its sound has.
+    pub id: String,
+    /// When it was opened or closed last.
+    pub at: Timestamp,
+    pub is_open: bool,
 }
 
 // Weather. It has to say "Weather data by Open-Meteo.com" near it, with a link there: that is what

@@ -1,5 +1,7 @@
 //! Who can be heard, how loud each should be, and which one the play key is for.
 
+use std::collections::BTreeSet;
+
 use shared::{Level, Mixer, Press, Sound, SoundKind};
 
 use crate::settings::Settings;
@@ -59,6 +61,13 @@ impl Sounds {
 
     pub fn left(&mut self, who: u64) -> Vec<Pressed> {
         self.said(who, Vec::new())
+    }
+
+    /// Those that are open, by their ids.
+    pub fn games(&self) -> BTreeSet<String> {
+        let games = self.all.iter().map(|held| &held.sound);
+        let games = games.filter(|sound| sound.kind == SoundKind::Game);
+        games.map(|sound| sound.id.clone()).collect()
     }
 
     pub fn mixer(&self, settings: &Settings, speakers: Option<String>) -> Mixer {

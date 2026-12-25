@@ -28,6 +28,7 @@ use crate::mixer::{Pressed, Sounds};
 use crate::music::{MUSIC, Player, Word};
 use crate::notes;
 use crate::play_key::Playing;
+use crate::played::Games;
 use crate::settings::{self, Kind, Settings};
 use crate::showing::Showing;
 use crate::startup::Startup;
@@ -77,6 +78,7 @@ pub struct Room {
     player: Player,
     clock: Clock,
     bell: Bell,
+    games: Games,
     apps: Apps,
     /// What rang, for Windows to show.
     rang: Vec<Notice>,
@@ -144,6 +146,7 @@ impl Room {
             player,
             clock: Clock::new(home, settings.lengths()),
             bell: Bell::new(home),
+            games: Games::new(home),
             apps: Apps::new(home, say.clone()),
             rang: Vec::new(),
             came: None,
@@ -440,10 +443,17 @@ impl Room {
         self.ring();
         self.clock.lengths = self.settings.lengths();
         let is_new = self.clock.changed();
-        if self.showing.asks_clock(is_new) {
+        if self.showing.asks(&See::Clock, is_new) {
             let told = self
                 .showing
                 .heard(See::Clock, Seen::Clock(self.clock.seen()));
+            self.tell_each(told);
+        }
+        let is_new = self.games.are_open(self.sounds.games(), Timestamp::now());
+        if self.showing.asks(&See::Played, is_new) {
+            let told = self
+                .showing
+                .heard(See::Played, Seen::Played(self.games.seen()));
             self.tell_each(told);
         }
         // It never has others make way, so there is nobody to press for.
@@ -701,7 +711,7 @@ impl Room {
     fn tell_music(&mut self) {
         let new = self.player.changed();
         for see in [See::Music, See::Songs, See::Stations] {
-            if self.showing.asks_player(&see, new.contains(&see))
+            if self.showing.asks(&see, new.contains(&see))
                 && let Some(seen) = self.player.seen(&see)
             {
                 let told = self.showing.heard(see, seen);

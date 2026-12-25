@@ -331,6 +331,7 @@ impl Shelf {
                 Seen::Meant(meant::meant(line, &known, Zoned::now().datetime()))
             }
             See::Clock
+            | See::Played
             | See::Weather
             | See::WeatherMap
             | See::Towns { .. }

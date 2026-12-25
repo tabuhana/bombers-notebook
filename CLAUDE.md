@@ -144,6 +144,17 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   waited for any more, and then takes what was shown last.
 - Bombers runs Link's program, `bottle.exe` beside it, and doesn't use its code. `start` answers once the app's window
   is there. Names of apps are strangers' words: plain text, never longer or odder than they look.
+- What the Bombers from before kept comes over in `notes/old`, before any part opens. That Bombers is still used, so
+  its folder is only ever read: the records are copied first and the copy is opened. A test never sees the user's own,
+  only an `old` folder in its `BOMBERS_HOME`.
+- It only adds. `from-old-bombers.json`, beside the notes, says what is over, by the ids it had there, so nothing comes
+  twice, also when the user threw it away here. The notes are copied first (`before-old-bombers.db`). Each thing is read
+  back, and one that isn't what it was doesn't come. What didn't come is counted with why, never in the user's words.
+- An app of the old Bombers that has a `carry` record keeps everything in the records, and its file is only from before.
+- A drawing is what was done, in turn. An eraser and a fill only know what was drawn before them, never the text.
+- When a game was last played is known from its sound, which is there for as long as it is open.
+- Every point of the rain map counts as a question to Open-Meteo, which gives 600 a minute for free and only to programs
+  without ads or subscriptions. So it has few points and is good for an hour.
 - A timer is an end, never a count, so a PC that slept is right at once. A reminder that was missed rings once.
 - The look shows what rang, and Windows does too while the user is in another program. While Clock is locked nobody
   is told what it was.

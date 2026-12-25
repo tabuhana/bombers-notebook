@@ -21,6 +21,7 @@ mod notes;
 pub mod open;
 mod pin;
 mod play_key;
+mod played;
 mod room;
 mod settings;
 mod showing;

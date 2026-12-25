@@ -37,10 +37,8 @@ pub struct Showing {
 enum Running {
     Monitor(#[expect(dead_code, reason = "it is only kept")] monitor::Watch),
     Task(AbortHandle),
-    /// The room tells it, from the player.
-    Player,
-    /// The room tells it, from the clock.
-    Clock,
+    /// The room tells it, from the player, the clock or the games.
+    Room,
     /// The notes tell it, from their own thread.
     Notes,
     Pretend,
@@ -135,16 +133,10 @@ impl Showing {
         &self.notes
     }
 
-    /// Whether somebody looks at the clock. `is_new` when it has changed.
-    pub fn asks_clock(&self, is_new: bool) -> bool {
-        let is_clocks = matches!(self.running.get(&See::Clock), Some(Running::Clock));
-        is_clocks && (is_new || !self.known.contains_key(&See::Clock))
-    }
-
-    /// Whether somebody looks at something the player has to tell. `is_new` when it has changed.
-    pub fn asks_player(&self, see: &See, is_new: bool) -> bool {
-        let is_players = matches!(self.running.get(see), Some(Running::Player));
-        is_players && (is_new || !self.known.contains_key(see))
+    /// Whether somebody looks at something the room has to tell. `is_new` when it has changed.
+    pub fn asks(&self, see: &See, is_new: bool) -> bool {
+        let is_rooms = matches!(self.running.get(see), Some(Running::Room));
+        is_rooms && (is_new || !self.known.contains_key(see))
     }
 
     /// What was closed is hidden, and what was opened comes.
@@ -262,8 +254,9 @@ impl Showing {
                     say(found.map_or_else(Seen::Trouble, Seen::Towns));
                 })
             }
-            See::Music | See::Songs | See::Stations => return Running::Player,
-            See::Clock => return Running::Clock,
+            See::Music | See::Songs | See::Stations | See::Clock | See::Played => {
+                return Running::Room;
+            }
             See::Calendar { .. }
             | See::Food { .. }
             | See::Workouts { .. }
