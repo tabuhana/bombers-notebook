@@ -29,6 +29,8 @@ const PROGRAM: &str = "cup.exe";
 const CUP_HOME: &str = "CUP_HOME";
 const CUP_ASTRAL: &str = "CUP_ASTRAL";
 const LEDGER: &str = "library.json";
+/// What is on its way out.
+const GONE: &str = ".gone";
 
 /// A newer one is looked for this often, while somebody looks at it.
 const CHECKED_FOR: Duration = Duration::from_hours(24);
@@ -228,6 +230,8 @@ impl Library {
         let mut ledger = ledger.unwrap_or_default();
         // It says what is deleted, so it is only believed where it can be right.
         ledger.copies.retain(|copy| copy.one.is_right());
+        // Something in there can have been open when it went.
+        let _ = fs::remove_dir_all(self.folder.join(GONE));
         let mut inner = self.inner();
         inner.ledger = ledger;
         self.clear(&mut inner);
@@ -448,11 +452,26 @@ impl Library {
         stays.extend(inner.open.iter().flatten().cloned());
         let copies = std::mem::take(&mut inner.ledger.copies).into_iter();
         inner.ledger.copies = copies
-            .filter(|copy| stays.contains(&copy.one) || !delete(&self.place(&copy.one)))
+            .filter(|copy| stays.contains(&copy.one) || !self.delete(&copy.one))
             .collect();
         if self.folder.is_dir() {
             self.keep(&inner.ledger);
         }
+    }
+
+    /// Whether it is gone. Windows doesn't let a folder move while something in it is open, and
+    /// then all of it stays.
+    fn delete(&self, one: &One) -> bool {
+        let place = self.place(one);
+        if !place.exists() {
+            return true;
+        }
+        let gone = self.folder.join(GONE);
+        let _ = fs::remove_dir_all(&gone);
+        let to = gone.join(Timestamp::now().as_nanosecond().to_string());
+        let moved = fs::create_dir_all(&gone).and_then(|()| fs::rename(&place, to));
+        let _ = fs::remove_dir_all(&gone);
+        moved.is_ok()
     }
 
     /// What wasn't used for the longest goes first, and never what is open.
@@ -488,21 +507,6 @@ fn free(folder: &Path) -> Option<u64> {
         .filter(|disk| folder.starts_with(disk.mount_point()));
     let mine = mine.max_by_key(|disk| disk.mount_point().as_os_str().len());
     mine.map(sysinfo::Disk::available_space)
-}
-
-/// Whether it is gone. Windows doesn't let a folder move while something in it is open, and then
-/// all of it stays.
-fn delete(folder: &Path) -> bool {
-    if !folder.exists() {
-        return true;
-    }
-    let gone = folder.with_extension("gone");
-    let _ = fs::remove_dir_all(&gone);
-    if fs::rename(folder, &gone).is_err() {
-        return false;
-    }
-    let _ = fs::remove_dir_all(&gone);
-    true
 }
 
 #[cfg(test)]
