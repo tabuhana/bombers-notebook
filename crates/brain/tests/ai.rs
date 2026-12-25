@@ -290,6 +290,14 @@ impl Tool {
         self.done(n).1
     }
 
+    fn gives_key(&mut self, line: &str, key: &str) -> Option<String> {
+        let what = Do::read(line).unwrap();
+        let key = Some(key.parse().unwrap());
+        let from = None;
+        let n = self.say(|n| Ask::Key { n, what, key, from });
+        self.done(n).1
+    }
+
     fn connects(&mut self, name: &str, address: &str, key: &str) -> Option<String> {
         let ai = NewAi {
             name: name.into(),
@@ -391,6 +399,7 @@ fn nobody_lets_themselves_in() {
         let mut other = pc.runs(name);
         for line in ["ai-link on", "ai-agent on", "ai none", "disconnect home"] {
             says(other.does(line).as_ref(), "Only you");
+            says(other.gives_key(line, "alt-9").as_ref(), "Only you");
         }
         says(
             other.connects("Other", &ai.address, KEY).as_ref(),
@@ -399,6 +408,15 @@ fn nobody_lets_themselves_in() {
     }
     for line in ["ai-link on", "ai-agent on"] {
         assert_eq!(window.does(line), None);
+    }
+    let all = [
+        "ai home/small",
+        "ai-link on",
+        "ai-agent off",
+        "disconnect home",
+    ];
+    for (n, line) in all.iter().enumerate() {
+        assert_eq!(window.gives_key(line, &format!("alt-{n}")), None);
     }
     for name in ["program/stranger.exe", "elsewhere/happy-mask.exe"] {
         says(pc.runs(name).hears().1.as_ref(), "own programs");

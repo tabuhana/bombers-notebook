@@ -38,6 +38,12 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
         "show hide dock row apps music",
         false,
     ),
+    (
+        "keys",
+        "Keys",
+        "shortcuts binds hotkeys keyboard change help",
+        false,
+    ),
     ("undo", "Undo", "back mistake", false),
     ("redo", "Redo", "again forward", false),
     ("minimize", "Minimize", "window hide small", false),

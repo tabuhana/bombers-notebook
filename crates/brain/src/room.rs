@@ -19,7 +19,7 @@ use crate::mixer::{Pressed, Sounds};
 use crate::play_key::Playing;
 use crate::settings::{self, Kind, Settings};
 use crate::startup::Startup;
-use crate::{open, speakers, themes};
+use crate::{keys, open, speakers, themes};
 
 pub enum News {
     /// With which of Bombers' own programs it is, if it is one.
@@ -288,7 +288,15 @@ impl Room {
                 Some(trouble) => (n, trouble),
                 None => return,
             },
-            Ask::Key { n, what, key } => (n, self.give_key(id, &what, key.as_ref())),
+            Ask::Key { n, what, key, from } => {
+                (n, self.give_key(id, &what, key.as_ref(), from.as_ref()))
+            }
+            Ask::FirstKey { n, what, from } => (n, self.first_key(id, &what, from.as_ref())),
+            Ask::FirstKeys { n } => {
+                self.settings.first_keys();
+                self.changed = true;
+                (n, None)
+            }
             Ask::Show { n } => (n, self.show()),
             Ask::Connect { n, ai } => match self.look_at(id, n, ai) {
                 Ok(()) => return,
@@ -533,7 +541,7 @@ impl Room {
         }
     }
 
-    fn give_key(&mut self, id: u64, what: &Do, key: Option<&Key>) -> Trouble {
+    fn give_key(&mut self, id: u64, what: &Do, key: Option<&Key>, from: Option<&Do>) -> Trouble {
         if self.isnt_theirs(id, &what.id) {
             return Some(ONLY_THE_USER.into());
         }
@@ -544,14 +552,34 @@ impl Room {
             Ok(_) | Err(Wrong::Unfinished(_)) => {}
             Err(why) => return Some(why.to_string()),
         }
-        if let Some(key) = key
-            && let Some(has) = self.chosen().keys.get(key).filter(|has| *has != what)
-        {
-            return Some(format!("{} is already the key for {has}", key.shown()));
+        if let Some(why) = key.and_then(|key| self.is_taken(id, key, what, from)) {
+            return Some(why);
         }
         self.settings.give_key(what, key);
         self.changed = true;
         None
+    }
+
+    // Also for something that has gone from the list since.
+    fn first_key(&mut self, id: u64, what: &Do, from: Option<&Do>) -> Trouble {
+        let what = &what.clone().named(&self.list(id));
+        let first = keys::first_of(what);
+        if let Some(why) = first.and_then(|key| self.is_taken(id, &key, what, from)) {
+            return Some(why);
+        }
+        self.settings.first_key(what);
+        self.changed = true;
+        None
+    }
+
+    fn is_taken(&self, id: u64, key: &Key, by: &Do, from: Option<&Do>) -> Trouble {
+        let chosen = self.chosen();
+        let has = chosen.keys.get(key).filter(|has| *has != by)?;
+        if from == Some(has) {
+            return None;
+        }
+        let has = has.shown(&self.list(id));
+        Some(format!("{} is already the key for {has}", key.shown()))
     }
 
     // One may have been put in the folder since.

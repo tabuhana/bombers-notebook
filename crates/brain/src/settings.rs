@@ -421,6 +421,7 @@ impl Settings {
             values,
             themes: own,
             keys,
+            first_keys: keys::first(),
             troubles,
         }
     }
@@ -543,10 +544,29 @@ impl Settings {
         said.and_then(read).filter(|value| setting.fits(value))
     }
 
-    /// An empty key is none, even where Bombers would give it one.
+    /// Whatever else had the key loses it, and has the one it came with if that is free. An
+    /// empty key is none, even where Bombers would give it one.
     pub fn give_key(&mut self, what: &Do, key: Option<&Key>) {
+        self.forget_keys(|line, own| line == what || (own.is_some() && own == key));
         let key = key.map(ToString::to_string).unwrap_or_default();
         self.put_or_take(KEYS, &what.to_string(), Some(&Value::Word(key)));
+    }
+
+    pub fn first_key(&mut self, what: &Do) {
+        let first = keys::first_of(what);
+        self.forget_keys(|line, own| line == what || (own.is_some() && own == first.as_ref()));
+    }
+
+    pub fn first_keys(&mut self) {
+        self.said.remove(KEYS);
+    }
+
+    // The file can be written by hand, so one thing can be in it more than once.
+    fn forget_keys(&mut self, is: impl Fn(&Do, Option<&Key>) -> bool) {
+        inner(&mut self.said, KEYS).retain(|line, key| {
+            let key = key.as_str().and_then(|key| key.parse().ok());
+            !Do::read(line).is_some_and(|line| is(&line, key.as_ref()))
+        });
     }
 
     pub fn is_on(&self, id: &str) -> bool {
@@ -659,6 +679,22 @@ mod tests {
                 assert!(setting.fits(&setting.start(material)), "{}", setting.id);
             }
         }
+    }
+
+    #[test]
+    fn a_key_written_twice_by_hand_is_moved_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        let text = "[keys]\nclose = 'alt-9'\nundo = 'alt-9'\nHOME = 'alt-8'";
+        std::fs::write(folder.path().join("settings.toml"), text).unwrap();
+        let mut settings = Settings::open(folder.path()).unwrap();
+        let what = |line: &str| Do::read(line).unwrap();
+        settings.give_key(&what("home"), Some(&"alt-9".parse().unwrap()));
+        let read = chosen(&settings);
+        let key = |line: &str| read.key_of(&what(line)).map(ToString::to_string);
+        assert_eq!(key("home").as_deref(), Some("alt-9"));
+        assert_eq!(key("close").as_deref(), Some("alt-w"));
+        assert_eq!(key("undo"), None);
+        assert!(!read.keys.contains_key(&"alt-8".parse().unwrap()));
     }
 
     #[test]

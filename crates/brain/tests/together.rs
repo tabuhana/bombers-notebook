@@ -1,5 +1,6 @@
 //! The real program, a brain it started, and windows that aren't real.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
@@ -7,7 +8,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use shared::{
-    Ask, Choice, Do, Heard, Home, Look, OPEN, Press, Sound, SoundKind, State, Takes, Talk, Tell,
+    Ask, By, Choice, Do, Heard, Home, Key, Look, OPEN, Press, Sound, SoundKind, State, Takes, Talk,
+    Tell,
 };
 use tempfile::TempDir;
 
@@ -147,10 +149,23 @@ impl Side {
     }
 
     fn gives_key(&mut self, line: &str, key: &str) -> Option<String> {
+        self.takes_key(line, key, None)
+    }
+
+    fn takes_key(&mut self, line: &str, key: &str, from: Option<&str>) -> Option<String> {
         self.last += 1;
         let (n, what) = (self.last, Do::read(line).unwrap());
         let key = Some(key.parse().unwrap());
-        self.talk.say(Ask::Key { n, what, key });
+        let from = from.and_then(Do::read);
+        self.talk.say(Ask::Key { n, what, key, from });
+        self.done(n)
+    }
+
+    fn puts_back(&mut self, line: &str, from: Option<&str>) -> Option<String> {
+        self.last += 1;
+        let (n, what) = (self.last, Do::read(line).unwrap());
+        let from = from.and_then(Do::read);
+        self.talk.say(Ask::FirstKey { n, what, from });
         self.done(n)
     }
 
@@ -329,7 +344,7 @@ fn a_wrong_word_does_nothing_and_says_so() {
         let trouble = other.does(line).unwrap();
         assert!(trouble.contains(why), "{line}: {trouble}");
     }
-    assert!(other.gives_key("home", "alt-w").unwrap().contains("close"));
+    assert!(other.gives_key("home", "alt-w").unwrap().contains("Close"));
     assert_eq!(other.word("theme"), "nord");
 }
 
@@ -351,6 +366,7 @@ fn a_window_is_given_every_key() {
             "alt-enter open terminal",
             "alt-f expand",
             "alt-h home",
+            "alt-k keys",
             "alt-m bottom-bar",
             "alt-n open notebook",
             "alt-s split",
@@ -360,6 +376,110 @@ fn a_window_is_given_every_key() {
         ];
         assert_eq!(keys, all);
     }
+}
+
+#[test]
+fn a_window_can_give_everything_a_key() {
+    let pc = Pc::new();
+    let mut look = Look::default();
+    for thing in &pc.other().state().list {
+        if thing.by == By::Look {
+            let one = Choice::new("one", "One", "");
+            look.can.insert(thing.id.clone(), vec![one]);
+        }
+    }
+    let mut window = pc.talk(Some(look));
+    let mut lines = Vec::new();
+    for thing in window.state().list.clone() {
+        // Those need the real window: `nobody_lets_themselves_in`.
+        if ["ai", "ai-link", "ai-agent"].contains(&&*thing.id) {
+            continue;
+        }
+        lines.push(thing.id.clone());
+        let first = thing.choices().first();
+        lines.extend(first.map(|choice| format!("{} {}", thing.id, choice.id)));
+    }
+    let held = ["alt-shift-", "ctrl-shift-", "ctrl-alt-", "ctrl-alt-shift-"];
+    let keys = held
+        .iter()
+        .flat_map(|held| (1..=24).map(move |n| format!("{held}f{n}")));
+    let keys: Vec<_> = keys.filter(|key| key.parse::<Key>().is_ok()).collect();
+    assert!(keys.len() >= lines.len());
+    let given: BTreeMap<_, _> = lines.iter().zip(&keys).collect();
+    for (line, key) in &given {
+        assert_eq!(window.gives_key(line, key), None, "{line}");
+        assert_eq!(window.key_of(line).as_ref(), Some(*key), "{line}");
+    }
+    drop(window);
+    pc.quit();
+    let after = pc.other();
+    for (line, key) in &given {
+        assert_eq!(after.key_of(line).as_ref(), Some(*key), "{line}");
+    }
+}
+
+#[test]
+fn a_taken_key_moves_only_from_what_the_user_agreed_to() {
+    let pc = Pc::new();
+    let mut window = pc.other();
+    let before = window.state().chosen.clone();
+    for from in [None, Some("split")] {
+        let why = window.takes_key("home", "alt-w", from).unwrap();
+        assert_eq!(why, "Alt+W is already the key for Close");
+        assert_eq!(window.state().chosen, before);
+    }
+    assert_eq!(window.takes_key("home", "alt-w", Some("close")), None);
+    assert_eq!(window.key_of("home").unwrap(), "alt-w");
+    assert_eq!(window.key_of("close"), None);
+    drop(window);
+    pc.quit();
+
+    let mut after = pc.other();
+    assert_eq!(after.key_of("home").unwrap(), "alt-w");
+    assert_eq!(after.key_of("close"), None);
+    // The other one has its own again as well.
+    assert_eq!(after.puts_back("home", None), None);
+    assert_eq!(after.state().chosen, before);
+}
+
+#[test]
+fn keys_go_back_as_they_came() {
+    let pc = Pc::new();
+    let mut window = pc.other();
+    let first = window.state().chosen.first_keys.clone();
+    assert_eq!(window.state().chosen.keys, first);
+    assert_eq!(window.gives_key("home", "alt-9"), None);
+    assert_eq!(window.gives_key("theme nord", "alt-h"), None);
+    // The key Home came with has gone to something else since.
+    let why = window.puts_back("home", None).unwrap();
+    assert_eq!(why, "Alt+H is already the key for Theme Nord");
+    assert_eq!(window.puts_back("home", Some("theme nord")), None);
+    assert_eq!(window.key_of("home").unwrap(), "alt-h");
+    assert_eq!(window.key_of("theme nord"), None);
+
+    assert_eq!(window.gives_key("theme nord", "alt-8"), None);
+    assert_eq!(window.puts_back("theme nord", None), None);
+    assert_eq!(window.state().chosen.keys, first);
+
+    assert_eq!(window.does("corners 3"), None);
+    for (line, key) in [("split", "alt-7"), ("theme white", "alt-s")] {
+        assert_eq!(window.gives_key(line, key), None);
+    }
+    window.last += 1;
+    let n = window.last;
+    window.talk.say(Ask::Key {
+        n,
+        what: Do::new("undo"),
+        key: None,
+        from: None,
+    });
+    window.talk.say(Ask::FirstKeys { n: n + 1 });
+    window.last += 1;
+    assert_eq!(window.done(n + 1), None);
+    assert_eq!(window.state().chosen.keys, first);
+    assert_eq!(window.state().chosen.number("corners"), Some(3.0));
+    let saved = std::fs::read_to_string(pc.file("settings.toml")).unwrap();
+    assert!(!saved.contains("alt-"), "{saved}");
 }
 
 #[test]

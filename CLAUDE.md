@@ -61,6 +61,8 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - What is asked elsewhere of a look goes to the one last used.
 - A key belongs to a line, as it could be typed in the menu: `theme`, `open weather`, `theme nord`. A line that isn't
   finished, like `theme`, opens the menu there.
+- A taken key is only given away `from` what the user agreed to. What loses its key has the one it came with, if
+  that is free. Putting a key back forgets the user's own, so the file holds only what they changed.
 - Changes that come close together are saved and told once, and `Done` comes after the save.
 - `settings.toml` holds only what the user chose, so what they never touched can get a better start later.
   What isn't understood in it stays. A file that can't be read is kept aside, never written over.

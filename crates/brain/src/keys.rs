@@ -16,8 +16,21 @@ const FIRST: &[(&str, &str)] = &[
     ("alt-c", "open calendar"),
     ("alt-enter", "open terminal"),
     ("alt-m", "bottom-bar"),
+    ("alt-k", "keys"),
     ("f10", "game"),
 ];
+
+pub fn first() -> BTreeMap<Key, Do> {
+    let first = FIRST.iter();
+    first
+        .filter_map(|(key, line)| Some((key.parse().ok()?, Do::read(line)?)))
+        .collect()
+}
+
+pub fn first_of(what: &Do) -> Option<Key> {
+    let mut first = first().into_iter();
+    first.find(|(_, does)| does == what).map(|(key, _)| key)
+}
 
 /// The user's own come first, and nothing else gets a key they gave away.
 pub fn keys(
@@ -41,10 +54,8 @@ pub fn keys(
         }
         settled.push(what);
     }
-    for (key, line) in FIRST {
-        if let (Ok(key), Some(what)) = (key.parse(), Do::read(line))
-            && !settled.contains(&what)
-        {
+    for (key, what) in first() {
+        if !settled.contains(&what) {
             keys.entry(key).or_insert(what);
         }
     }
@@ -68,6 +79,7 @@ mod tests {
     fn every_key_it_comes_with_is_one_and_is_there_once() {
         let (keys, troubles) = with(&[]);
         assert_eq!(keys.len(), FIRST.len());
+        assert_eq!(first().len(), FIRST.len());
         assert_eq!(troubles, [""; 0]);
     }
 

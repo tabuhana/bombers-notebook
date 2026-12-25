@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Choice, Do, Key, Mixer, NewAi, Press, Question, Sound, Theme, Thing};
 
 /// Goes up when a message changes in a way the other side can't read.
-pub const SPEAKS: u32 = 5;
+pub const SPEAKS: u32 = 6;
 /// Of Bombers as a whole, with its window. Every one the user gets has the next number.
 pub const VERSION: u32 = 18;
 
@@ -26,10 +26,20 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         opens: Option<u32>,
     },
-    /// Answered with `Done` and the same number. So are the two below.
+    /// Answered with `Done` and the same number. So are the four below.
     Do { n: u64, what: Do },
-    /// Gives something a key, or takes its key away.
-    Key { n: u64, what: Do, key: Option<Key> },
+    /// Gives something a key, or takes its key away. One that is taken is refused, unless it
+    /// is taken `from` what the user agreed to.
+    Key {
+        n: u64,
+        what: Do,
+        key: Option<Key>,
+        from: Option<Do>,
+    },
+    /// Puts the key of one thing back as it came.
+    FirstKey { n: u64, what: Do, from: Option<Do> },
+    /// Puts all of them back.
+    FirstKeys { n: u64 },
     /// Brings the window to the front, or opens it.
     Show { n: u64 },
     /// Everything of the sender's that can be heard, in place of what it said before. Said
@@ -104,6 +114,9 @@ pub struct Chosen {
     pub themes: BTreeMap<String, String>,
     /// What each key does.
     pub keys: BTreeMap<Key, Do>,
+    /// What each key did when Bombers came.
+    #[serde(default)]
+    pub first_keys: BTreeMap<Key, Do>,
     /// What couldn't be read, in plain words.
     pub troubles: Vec<String>,
 }

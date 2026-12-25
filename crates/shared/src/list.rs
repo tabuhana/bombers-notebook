@@ -168,6 +168,24 @@ impl Do {
         }
     }
 
+    /// For people to read: Theme Nord for Weather.
+    pub fn shown(&self, list: &[Thing]) -> String {
+        let thing = list.iter().find(|known| known.id == self.id);
+        let (choices, of) = thing.map_or((&[][..], &[][..]), |thing| (thing.choices(), &thing.of));
+        let name = |choices: &[Choice], id: &str| {
+            let known = choices.iter().find(|choice| choice.id == id);
+            known.map_or(id, |choice| &choice.name).to_owned()
+        };
+        let mut shown = thing.map_or(&self.id, |thing| &thing.name).clone();
+        if let Some(with) = &self.with {
+            shown = format!("{shown} {}", name(choices, with));
+        }
+        if let Some(app) = &self.for_app {
+            shown = format!("{shown} for {}", name(of, app));
+        }
+        shown
+    }
+
     /// The thing it is on the list, if all of it can be done.
     pub fn check<'a>(&self, list: &'a [Thing]) -> Result<&'a Thing, Wrong> {
         let find = |id: &str| list.iter().find(|thing| thing.id == id);
@@ -224,6 +242,23 @@ mod tests {
             assert_eq!(Do::read(line).unwrap().to_string(), line);
         }
         assert_eq!(Do::read("  "), None);
+    }
+
+    #[test]
+    fn it_is_shown_by_its_names() {
+        let list = [Thing {
+            id: "theme".into(),
+            name: "Theme".into(),
+            words: String::new(),
+            by: By::Bombers,
+            takes: Takes::One(vec![Choice::new("nord", "Nord", "")]),
+            of: vec![Choice::new("gifts", "Gift ideas", "")],
+        }];
+        let shown = |line: &str| Do::read(line).unwrap().shown(&list);
+        assert_eq!(shown("theme"), "Theme");
+        assert_eq!(shown("theme nord for gifts"), "Theme Nord for Gift ideas");
+        assert_eq!(shown("theme gone"), "Theme gone");
+        assert_eq!(shown("gone"), "gone");
     }
 
     #[test]
