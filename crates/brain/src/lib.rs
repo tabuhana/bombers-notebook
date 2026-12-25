@@ -4,18 +4,21 @@
 mod ai;
 mod answers;
 mod asker;
+mod confirm;
 pub mod desktop;
 mod keys;
 mod list;
-pub mod locked;
+mod lock;
 mod mixer;
 pub mod open;
+mod pin;
 mod play_key;
 mod room;
 mod settings;
 mod speakers;
 mod startup;
 pub mod stay;
+pub mod store;
 mod themes;
 
 /// What Windows starts it with.

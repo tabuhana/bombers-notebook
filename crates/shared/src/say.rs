@@ -5,12 +5,14 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Choice, Do, Key, Mixer, NewAi, Press, Question, Sound, Theme, Thing};
+use crate::{
+    Choice, Do, Key, Lock, Locking, Mixer, NewAi, Press, Question, Secret, Sound, Theme, Thing,
+};
 
 /// Goes up when a message changes in a way the other side can't read.
-pub const SPEAKS: u32 = 6;
+pub const SPEAKS: u32 = 7;
 /// Of Bombers as a whole, with its window. Every one the user gets has the next number.
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -42,6 +44,13 @@ pub enum Ask {
     FirstKeys { n: u64 },
     /// Brings the window to the front, or opens it.
     Show { n: u64 },
+    /// Only from Bombers' own window. The user's PIN goes with it, except for the first one
+    /// and for one they forgot.
+    Lock {
+        n: u64,
+        pin: Option<Secret>,
+        to: Locking,
+    },
     /// Everything of the sender's that can be heard, in place of what it said before. Said
     /// again after every `State`. The answer is a `Mixer`, when something changed.
     Sounds(Vec<Sound>),
@@ -64,6 +73,7 @@ pub enum Tell {
     Chosen(Chosen),
     Themes(Vec<Theme>),
     Mixer(Mixer),
+    Lock(Lock),
     /// For whoever has this sound.
     Press {
         id: String,
@@ -98,6 +108,8 @@ pub struct State {
     pub themes: Vec<Theme>,
     #[serde(default)]
     pub mixer: Mixer,
+    #[serde(default)]
+    pub lock: Lock,
 }
 
 /// What a look can do of the list, with what it has to choose from.
@@ -201,5 +213,6 @@ mod tests {
         let state: State = serde_json::from_str(copy).unwrap();
         assert_eq!(state.list[0].id, "home");
         assert_eq!(state.mixer.plays_at("game"), 1.0);
+        assert!(state.lock.shows("moods"));
     }
 }

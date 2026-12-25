@@ -73,6 +73,7 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
 ];
 
 pub const QUIT: &str = "quit";
+pub const LOCK: &str = "lock";
 /// One key does both.
 pub const PLAY_PAUSE: &str = "play-pause";
 pub const NEXT: &str = "next";
@@ -84,6 +85,7 @@ const OWN: &[(&str, &str, &str)] = &[
     (PLAY_PAUSE, "Play or pause", "music song stop sound media"),
     (NEXT, "Next song", "music skip track media"),
     (PREVIOUS, "Previous song", "music back track media"),
+    (LOCK, "Lock", "close pin password private hide"),
     (
         QUIT,
         "Quit Bombers",
@@ -129,7 +131,7 @@ pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
     list.extend(
         settings::ALL
             .iter()
-            .filter(|setting| !here.ais.is_empty() || !settings::is_the_users(setting.id))
+            .filter(|setting| !here.ais.is_empty() || !settings::needs_an_ai(setting.id))
             .map(|setting| thing(setting, here, &apps)),
     );
     if !here.ais.is_empty() {

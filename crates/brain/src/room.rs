@@ -7,18 +7,20 @@ use std::process::Child;
 
 use anyhow::{Context, Result};
 use shared::{
-    Ask, By, Choice, Chosen, Do, Home, Key, Look, Mixer, NewAi, Press, Question, SAME, SPEAKS,
-    State, Tell, Theme, Thing, VERSION, Wrong,
+    Ask, By, Choice, Chosen, Do, EVERYTHING, Home, Key, Locking, Look, Mixer, NewAi, OPEN, Press,
+    Question, SAME, SPEAKS, Secret, State, Tell, Theme, Thing, VERSION, Wrong,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::answers::{Answers, Found};
 use crate::asker::Asker;
-use crate::list::{DISCONNECT, Here, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, list};
+use crate::list::{DISCONNECT, Here, LOCK, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, list};
+use crate::lock::{Lock, NO_PIN, Tried};
 use crate::mixer::{Pressed, Sounds};
 use crate::play_key::Playing;
 use crate::settings::{self, Kind, Settings};
 use crate::startup::Startup;
+use crate::store::Store;
 use crate::{keys, open, speakers, themes};
 
 pub enum News {
@@ -30,6 +32,8 @@ pub enum News {
     Found(u64, u64, Result<Box<Found>, String>),
     /// An AI said the last of it.
     Answered(u64, u64, Option<String>),
+    /// Somebody's PIN was looked at.
+    Tried(u64, u64, Tried),
     /// Something in the themes folder changed.
     Themes,
     /// Some were plugged in or out.
@@ -50,8 +54,10 @@ pub struct Room {
     sounds: Sounds,
     answers: Answers,
     speakers: Vec<Choice>,
-    /// What everyone knows of it.
+    lock: Lock,
+    /// What everyone knows of them.
     mixer: Mixer,
+    known_lock: shared::Lock,
     who: BTreeMap<u64, Who>,
     /// The look last used is the one that does what is asked elsewhere.
     in_use: Option<u64>,
@@ -83,6 +89,18 @@ type Trouble = Option<String>;
 
 const NEWER: &str = "A newer Bombers is already open";
 const OLDER: &str = "An older Bombers is still running. Open the new one, and it makes room";
+const LOCKED: &str = "Bombers is locked";
+/// What can be done all the same while it is, since it shows nothing.
+const WHILE_LOCKED: &[&str] = &[
+    LOCK,
+    QUIT,
+    PLAY_PAUSE,
+    NEXT,
+    PREVIOUS,
+    settings::VOLUME,
+    settings::MUTE,
+    settings::SPEAKERS,
+];
 const ONLY_THE_USER: &str = "Only you can change that, in Bombers' own window";
 
 impl Room {
@@ -96,6 +114,8 @@ impl Room {
             themes,
             theme_troubles,
             sounds: Sounds::default(),
+            lock: Lock::open(Store::new(home), say.clone())?,
+            known_lock: shared::Lock::default(),
             answers: Answers::new(home, say),
             speakers: speakers::all(),
             mixer: Mixer::default(),
@@ -113,6 +133,7 @@ impl Room {
             is_quitting: false,
         };
         room.meet_windows();
+        room.known_lock = room.lock.shown();
         room.mixer = room.mix();
         Ok(room)
     }
@@ -141,8 +162,11 @@ impl Room {
 
     /// For the play key. Only the user's own Bombers takes it.
     pub fn playing(&self) -> Option<Playing> {
-        let playing = self.sounds.playing().map(Playing::of);
-        playing.filter(|_| self.home.is_the_usual())
+        let mut playing = self.sounds.playing()?.clone();
+        if !self.lock.shown().shows(&playing.id) {
+            playing.song = None;
+        }
+        self.home.is_the_usual().then(|| Playing::of(&playing))
     }
 
     /// Whether there is a reason to stay on.
@@ -224,6 +248,10 @@ impl Room {
                     self.done.push((id, n, trouble));
                 }
             }
+            News::Tried(id, n, tried) => {
+                let trouble = self.lock.tried(tried, self.who.contains_key(&id)).err();
+                self.done.push((id, n, trouble));
+            }
             News::Themes => self.themes_changed = true,
             News::Speakers => self.speakers_changed = true,
             News::Press(press) => self.pass_press(self.sounds.press(press)),
@@ -255,6 +283,11 @@ impl Room {
             let chosen = self.chosen();
             self.tell_all(|_| Tell::Chosen(chosen.clone()));
         }
+        let lock = self.lock.shown();
+        if lock != self.known_lock {
+            self.known_lock = lock;
+            self.tell_all(|_| Tell::Lock(self.known_lock.clone()));
+        }
         let mixer = self.mix();
         if mixer != self.mixer {
             self.mixer = mixer;
@@ -267,6 +300,9 @@ impl Room {
     }
 
     fn answer(&mut self, id: u64, ask: Ask) {
+        if let Some(n) = self.is_behind_the_lock(&ask) {
+            return self.done.push((id, n, Some(LOCKED.into())));
+        }
         let (n, trouble) = match ask {
             Ask::Hello {
                 speaks,
@@ -299,6 +335,10 @@ impl Room {
             }
             Ask::Show { n } => (n, self.show()),
             Ask::Connect { n, ai } => match self.look_at(id, n, ai) {
+                Ok(()) => return,
+                Err(why) => (n, Some(why)),
+            },
+            Ask::Lock { n, pin, to } => match self.ask_lock(id, n, pin, to) {
                 Ok(()) => return,
                 Err(why) => (n, Some(why)),
             },
@@ -342,6 +382,7 @@ impl Room {
             chosen: self.chosen(),
             themes: self.themes.clone(),
             mixer: self.mixer.clone(),
+            lock: self.known_lock.clone(),
         };
         self.tell(id, Tell::State(state));
     }
@@ -353,6 +394,9 @@ impl Room {
         if self.in_use == Some(id) {
             let mut looks = self.who.iter().filter(|(_, who)| who.look.is_some());
             self.in_use = looks.next_back().map(|(id, _)| *id);
+        }
+        if self.in_use.is_none() {
+            self.lock.close();
         }
         let left = self
             .waiting
@@ -389,6 +433,7 @@ impl Room {
                 self.quit();
                 Some(None)
             }
+            By::Bombers if what.id == LOCK => Some((!self.lock.close()).then(|| NO_PIN.into())),
             By::Bombers if what.id == DISCONNECT => Some(
                 self.disconnect(what.with.as_deref().unwrap_or_default())
                     .err(),
@@ -427,7 +472,14 @@ impl Room {
         // Unplugged, they are still the ones chosen for when they are back.
         let speakers = self.speakers.iter().find(|one| one.id == chosen);
         let speakers = speakers.map(|one| one.name.clone());
-        self.sounds.mixer(&self.settings, speakers)
+        let mut mixer = self.sounds.mixer(&self.settings, speakers);
+        let lock = self.lock.shown();
+        for level in &mut mixer.sounds {
+            if !lock.shows(&level.sound.id) {
+                level.sound.song = None;
+            }
+        }
+        mixer
     }
 
     fn pass_on(&mut self, id: u64, n: u64, what: &Do) -> Option<Trouble> {
@@ -476,6 +528,46 @@ impl Room {
         let asker = self.who.get(&id).and_then(|who| who.asker);
         let is_the_users = settings::is_the_users(what) || what == DISCONNECT;
         is_the_users && asker != Some(Asker::Window)
+    }
+
+    /// With the number to answer, if it has to wait until Bombers is opened.
+    fn is_behind_the_lock(&self, ask: &Ask) -> Option<u64> {
+        if self.lock.shown().shows_anything() {
+            return None;
+        }
+        match ask {
+            Ask::Do { n, what } if !WHILE_LOCKED.contains(&what.id.as_str()) => Some(*n),
+            Ask::Key { n, .. }
+            | Ask::FirstKey { n, .. }
+            | Ask::FirstKeys { n }
+            | Ask::Connect { n, .. } => Some(*n),
+            _ => None,
+        }
+    }
+
+    fn ask_lock(
+        &mut self,
+        id: u64,
+        n: u64,
+        pin: Option<Secret>,
+        to: Locking,
+    ) -> Result<(), String> {
+        if self.isnt_theirs(id, settings::LOCK_AFTER) {
+            return Err(ONLY_THE_USER.into());
+        }
+        if let Locking::These(these) = &to {
+            let list = self.list(id);
+            let opens = list.iter().find(|thing| thing.id == OPEN);
+            let opens = opens.map_or(&[][..], Thing::choices);
+            // One that is gone for now stays locked for when it is back.
+            let can_be = |id: &&String| {
+                *id == EVERYTHING || self.lock.has(id) || opens.iter().any(|open| open.id == **id)
+            };
+            if let Some(unknown) = these.iter().find(|id| !can_be(id)) {
+                return Err(format!("There is no {unknown} to lock"));
+            }
+        }
+        self.lock.ask(id, n, pin, to)
     }
 
     fn look_at(&self, id: u64, n: u64, ai: NewAi) -> Result<(), String> {

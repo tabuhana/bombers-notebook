@@ -368,6 +368,7 @@ fn a_window_is_given_every_key() {
             "alt-f expand",
             "alt-h home",
             "alt-k keys",
+            "alt-l lock",
             "alt-m bottom-bar",
             "alt-n open notebook",
             "alt-s split",
@@ -393,8 +394,8 @@ fn a_window_can_give_everything_a_key() {
     let mut window = pc.talk(Some(look));
     let mut lines = Vec::new();
     for thing in window.state().list.clone() {
-        // Those need the real window: `nobody_lets_themselves_in`.
-        if ["ai", "ai-link", "ai-agent"].contains(&&*thing.id) {
+        // It needs the real window: `only_the_users_own_window_can_use_the_pin`.
+        if thing.id == "lock-after" {
             continue;
         }
         lines.push(thing.id.clone());

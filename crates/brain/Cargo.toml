@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 shared.workspace = true
 anyhow.workspace = true
+argon2.workspace = true
 keyring.workspace = true
 notify.workspace = true
 reqwest.workspace = true
@@ -23,6 +24,7 @@ tray-icon.workspace = true
 windows = { workspace = true, features = [
     "Foundation",
     "Media",
+    "Security_Credentials_UI",
     "Win32_Devices_FunctionDiscovery",
     "Win32_Media_Audio",
     "Win32_System_Com_StructuredStorage",
@@ -33,6 +35,7 @@ windows = { workspace = true, features = [
 ] }
 # What `implement` writes needs it by name.
 windows-core.workspace = true
+windows-future.workspace = true
 windows-registry.workspace = true
 windows-sys = { workspace = true, features = [
     "Win32_System_Threading",

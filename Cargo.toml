@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 shared = { package = "bombers-shared", path = "crates/shared" }
 anyhow = "1"
+argon2 = "0.6"
 keyring = "4"
 interprocess = { version = "2", features = ["tokio"] }
 notify = "9"
@@ -22,6 +23,7 @@ toml = "1"
 tray-icon = "0.29"
 windows = "0.62"
 windows-core = "0.62"
+windows-future = "0.3"
 windows-registry = "0.101"
 windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
 winresource = "0.1"
@@ -31,3 +33,10 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+
+# A PIN is slow to try on purpose, and unbearable without this.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

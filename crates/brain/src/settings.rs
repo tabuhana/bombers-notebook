@@ -47,6 +47,8 @@ struct Each<T> {
 
 /// Whether it stays on, with its icon by the clock, once the window is closed.
 pub const BACKGROUND: &str = "background";
+/// How long nothing happens before what is locked closes. The look counts, as it knows.
+pub const LOCK_AFTER: &str = "lock-after";
 /// Whether it starts with Windows.
 pub const STARTUP: &str = "startup";
 pub const ON: &str = "on";
@@ -182,6 +184,19 @@ pub const ALL: &[Setting] = &[
         starts: Starts::Word(OFF),
     },
     Setting {
+        id: LOCK_AFTER,
+        name: "Lock by itself",
+        words: "idle wait minutes time pin private",
+        kind: Kind::One(&[
+            (OFF, "Off", "no never"),
+            ("1", "After 1 minute", ""),
+            ("5", "After 5 minutes", ""),
+            ("10", "After 10 minutes", ""),
+            ("30", "After 30 minutes", "half an hour"),
+        ]),
+        starts: Starts::Word(OFF),
+    },
+    Setting {
         id: VOLUME,
         name: "Volume",
         words: "sound loud quiet audio mixer level",
@@ -269,6 +284,10 @@ impl Ai {
 
 /// What only the user can do, in Bombers' own window. An AI or an app would let itself in.
 pub fn is_the_users(id: &str) -> bool {
+    needs_an_ai(id) || id == LOCK_AFTER
+}
+
+pub fn needs_an_ai(id: &str) -> bool {
     [AI, AI_LINK, AI_AGENT].contains(&id)
 }
 

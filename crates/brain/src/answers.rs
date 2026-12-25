@@ -8,13 +8,13 @@ use tokio::task::AbortHandle;
 
 use crate::ai::{self, Ai};
 use crate::asker::Asker;
-use crate::locked::Locked;
 use crate::room::News;
 use crate::settings;
+use crate::store::Store;
 
 pub struct Answers {
     say: UnboundedSender<News>,
-    locked: Locked,
+    store: Store,
     /// By who asked, and their number for it.
     running: BTreeMap<(u64, u64), Running>,
     /// Stopped halfway, and not told yet.
@@ -37,7 +37,7 @@ impl Answers {
     pub fn new(home: &Home, say: UnboundedSender<News>) -> Self {
         Self {
             say,
-            locked: Locked::new(home),
+            store: Store::new(home),
             running: BTreeMap::new(),
             stopped: Vec::new(),
         }
@@ -63,12 +63,12 @@ impl Answers {
     }
 
     pub fn keep(&self, ai: &settings::Ai, key: Option<Secret>) -> Result<(), String> {
-        let kept = self.locked.keep(&ai.id, &ai.address, key);
+        let kept = self.store.keep(&ai.id, &ai.address, key);
         kept.map_err(|why| why.to_string())
     }
 
     pub fn forget(&self, ai: &str) -> Result<(), String> {
-        self.locked.forget(ai).map_err(|why| why.to_string())
+        self.store.forget(ai).map_err(|why| why.to_string())
     }
 
     pub fn ask(
@@ -83,7 +83,7 @@ impl Answers {
         if self.running.contains_key(&(id, n)) {
             return Err("That number is still being answered".into());
         }
-        let key = self.locked.key(&ai.id, &ai.address);
+        let key = self.store.key(&ai.id, &ai.address);
         let key = key.map_err(|why| why.to_string())?;
         let key = key.ok_or_else(|| format!("{} has to be connected again", ai.name))?;
         let there = Ai::new(ai.address.clone(), key);

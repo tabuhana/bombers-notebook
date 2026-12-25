@@ -18,6 +18,7 @@ crates/shared/src/      what the brain and whatever talks to it both use. Happy 
   colours.rs            a theme, filled in
   say.rs                the messages
   ai.rs                 what is said about the person's own AI
+  lock.rs               what is locked, and the one answer to whether something may be shown
   sound.rs, sound.js    what can be heard, and the script that sets a web page's level
   home.rs, line.rs      the folder, and the line on this PC
   start.rs              reaching the brain, and starting it
@@ -32,7 +33,10 @@ crates/brain/src/       `bombers.exe`
   play_key.rs           the play key, and what Windows shows of what is playing
   ai.rs                 talking to an AI, over the internet or on this PC
   answers.rs            what it is being asked, and by whom
-  locked.rs             the keys, in Windows' own password store
+  lock.rs               what is locked, what the PIN has opened, and the wait after a wrong one
+  pin.rs                what is kept of the PIN
+  confirm.rs            Windows asks whether it is the user, for a forgotten PIN
+  store.rs              the AI's keys and the lock, in Windows' own password store
   asker.rs              which of Bombers' own programs is talking
   room.rs               everyone talking to the brain, and what it does for them
   stay.rs               the brain while it is on
@@ -92,6 +96,15 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - A key is kept in Windows' password store with the one address it is for, and goes nowhere else: no redirects, and
   no plain http except to this PC. It is a `Secret`, which prints as nothing. It comes in with `Ask::Connect` and
   is never typed as a line, because lines are kept.
+- Whether something may be shown has one answer, `Lock::shows`, for every pane, widget, search and tool. Nothing
+  else decides it. Without a PIN nothing is locked, which is how it begins.
+- What the PIN opened is only remembered while Bombers' window is there. Opening one section opens no other, also
+  not from inside a Bombers that was locked as a whole. What gets locked closes at once.
+- The PIN comes in with `Ask::Lock`, only from Bombers' own window, and is kept as what Argon2id makes of it, in
+  Windows' password store together with what is locked. If that can't be read, Bombers doesn't start: it would be open.
+- A try is counted and saved before it is looked at, and each wrong one doubles the wait, up to an hour. One at a time.
+- Anyone may close (`lock`). While all of Bombers is closed only what is in `WHILE_LOCKED` is done.
+- It hides, and scrambles nothing: whoever opens the files elsewhere can read them. The settings have to say so.
 - With no AI connected, nothing of it is on the list. That is also how a look knows whether to show the Agent icon.
 - Which ways of connecting each maker allows is in the brief. Nobody's plan is used unless its maker says it can be.
 - A new setting is one entry in `settings.rs`; something new a look can do is one line in `list.rs`.
