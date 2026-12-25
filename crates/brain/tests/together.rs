@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use shared::parts::Timing;
 use shared::{
     Ask, By, Choice, Do, Heard, Home, Key, Look, OPEN, Press, Sound, SoundKind, State, Takes, Talk,
-    Tell,
+    Tell, WEB,
 };
 
 mod folder;
@@ -419,8 +419,8 @@ fn a_window_can_give_everything_a_key() {
     let mut window = pc.talk(Some(look));
     let mut lines = Vec::new();
     for thing in window.state().list.clone() {
-        // It needs the real window: `only_the_users_own_window_can_use_the_pin`.
-        if thing.id == "lock-after" {
+        // They need the real window: `only_the_users_own_window_can_use_the_pin`.
+        if ["lock-after", WEB].contains(&thing.id.as_str()) {
             continue;
         }
         lines.push(thing.id.clone());

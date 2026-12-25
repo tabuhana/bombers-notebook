@@ -673,7 +673,7 @@ pub fn told(report: &Report) -> Option<String> {
     came.sort_by_key(|(many, _)| std::cmp::Reverse(*many));
     let came: Vec<String> = came
         .iter()
-        .map(|(many, what)| format!("{many} {what}"))
+        .map(|(many, what)| format!("{what} ({many})"))
         .collect();
     let kept = match report.is_copied {
         true => format!(

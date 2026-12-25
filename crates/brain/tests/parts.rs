@@ -302,3 +302,22 @@ fn a_stroke_is_taken_away_and_what_was_drawn_after_it_stays() {
     let two = until(&mut window, drawn(2));
     assert_eq!(two, [three[0].clone(), three[2].clone()]);
 }
+
+#[test]
+fn a_bare_weight_is_what_the_user_picked_and_one_with_a_unit_stays() {
+    let pc = Pc::new();
+    let mut window = pc.window();
+    let meant = |line: &str| See::Meant { line: line.into() };
+    let (bare, kilos) = (meant("weight 160"), meant("weight 72.5 kg"));
+    window.say(|_| Ask::Sees(vec![bare, kilos]));
+    let has = |says: &'static str| {
+        move |seen: &Seen| match seen {
+            Seen::Meant(all) => all.iter().any(|one| one.says == says).then_some(()),
+            _ => None,
+        }
+    };
+    until(&mut window, has("Weight: 160 kg"));
+    assert_eq!(window.does("weight lb"), None);
+    until(&mut window, has("Weight: 160 lb"));
+    until(&mut window, has("Weight: 72.5 kg"));
+}

@@ -780,12 +780,20 @@ mod tests {
         // A game comes with its Fuse.
         shelf.puts("engine-3d", "1.0.0", fuse(), 5_000);
         shelf.puts("chess", "1.0.0", needs(), 6_000);
-        let heard = says(&library, CHESS, 1).await;
-        let mut here = heard.into_iter().next().unwrap();
-        if here.folder.is_none() {
-            assert_eq!(here.trouble, None);
-            here = says(&library, CHESS, 1).await.remove(0);
-        }
+        let (say, mut hears) = unbounded_channel();
+        let here = async {
+            loop {
+                let heard = next(&mut hears).await;
+                assert_eq!(heard.trouble, None);
+                if heard.folder.is_some() {
+                    return heard;
+                }
+            }
+        };
+        let here = tokio::select! {
+            () = library.keep_up(CHESS, |fetched| drop(say.send(fetched))) => panic!("it left"),
+            here = here => here,
+        };
         assert_eq!(size(here.folder.as_ref().unwrap()), 6_000);
         assert_eq!(size(&here.needs[FUSE]), 5_000);
 
