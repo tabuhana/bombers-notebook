@@ -158,6 +158,9 @@ enum Line {
         one: One,
         #[serde(default)]
         needs: Vec<One>,
+        /// Not when there was no internet to ask whether there is a newer one.
+        #[serde(default = "yes")]
+        checked: bool,
     },
     Not {
         why: String,
@@ -166,6 +169,10 @@ enum Line {
     /// Something a newer `cup` says.
     #[serde(other)]
     Else,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Such as `game/chess`.
@@ -251,6 +258,7 @@ impl Library {
             return say(trouble(format!("{thing} isn't something Astral can have")));
         }
         let mut open = None;
+        let mut wait = Duration::ZERO;
         loop {
             if open.is_none()
                 && let Some((fetched, now_open)) = self.take(thing)
@@ -258,6 +266,7 @@ impl Library {
                 say(fetched);
                 open = Some(now_open);
             }
+            sleep(std::mem::take(&mut wait)).await;
             if open.is_some() && self.is_checked(thing) {
                 sleep(LOOKS_EVERY).await;
                 continue;
@@ -271,11 +280,15 @@ impl Library {
                     });
                 }
             };
-            if let Err(not) = self.fetch(thing, far).await {
-                if is_waited_for {
-                    say(trouble(not.why));
+            match self.fetch(thing, far).await {
+                Ok(true) => {}
+                Ok(false) => wait = SOON,
+                Err(not) => {
+                    if is_waited_for {
+                        say(trouble(not.why));
+                    }
+                    wait = not.again;
                 }
-                sleep(not.again).await;
             }
         }
     }
@@ -353,11 +366,12 @@ impl Library {
         })
     }
 
-    async fn fetch(&self, thing: &str, far: impl Fn(u64, u64)) -> Result<(), Not> {
+    /// Whether Astral said that it is the newest.
+    async fn fetch(&self, thing: &str, far: impl Fn(u64, u64)) -> Result<bool, Not> {
         let stopped = || Not::later("It stopped coming, and nothing says why");
         let mut cup = self.start(thing)?;
         let mut lines = BufReader::new(cup.stdout.take().ok_or_else(stopped)?).lines();
-        let (mut came, mut has_room) = (Vec::new(), false);
+        let (mut came, mut has_room, mut is_newest) = (Vec::new(), false, true);
         loop {
             let line = timeout(SILENT, lines.next_line()).await;
             let Some(line) = line.map_err(|_| stopped())?.map_err(|_| stopped())? else {
@@ -370,7 +384,14 @@ impl Library {
                     }
                     far(done, size);
                 }
-                Ok(Line::Here { one, needs }) => came.push((one, needs)),
+                Ok(Line::Here {
+                    one,
+                    needs,
+                    checked,
+                }) => {
+                    came.push((one, needs));
+                    is_newest &= checked;
+                }
                 Ok(Line::Not { why, text }) => {
                     let again = if why == "no-internet" { SOON } else { LATER };
                     return Err(Not { why: text, again });
@@ -382,12 +403,13 @@ impl Library {
         if !is_good || came.last().is_none_or(|(one, _)| one.thing != thing) {
             return Err(stopped());
         }
-        self.came(came)
+        self.came(came, is_newest)
+            .map(|()| is_newest)
             .ok_or_else(|| Not::later("What came isn't whole"))
     }
 
     /// None when any of it isn't where it has to be.
-    fn came(&self, came: Vec<(One, Vec<One>)>) -> Option<()> {
+    fn came(&self, came: Vec<(One, Vec<One>)>, is_newest: bool) -> Option<()> {
         let mut inner = self.inner();
         let is_known = |one: &One| {
             let is_new = came.iter().any(|(new, _)| new == one);
@@ -408,7 +430,10 @@ impl Library {
         }
         let newest = Newest {
             version: asked.version,
-            checked: now,
+            checked: match is_newest {
+                true => now,
+                false => Timestamp::UNIX_EPOCH,
+            },
         };
         inner.ledger.newest.insert(asked.thing, newest);
         self.clear(&mut inner);
@@ -578,6 +603,16 @@ mod tests {
         assert_eq!(says(&offline, "game/chess", 1).await[0], *here);
         let other = &says(&offline, "game/pinball", 1).await[0];
         assert_eq!(other.trouble.as_deref(), Some("There is no internet"));
+    }
+
+    #[tokio::test]
+    async fn one_that_couldnt_be_checked_is_used_and_asked_for_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let old = CHESS.replace(r#""needs""#, r#""checked":false,"needs""#);
+        let library = library(folder.path(), &[FUSE, &old], 0);
+        assert!(says(&library, "game/chess", 1).await[0].folder.is_some());
+        assert!(!library.is_checked("game/chess"));
+        assert_eq!(asked(folder.path()), 1);
     }
 
     #[tokio::test]
