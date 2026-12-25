@@ -503,7 +503,7 @@ impl Library {
 
 /// On the disk this is on.
 fn free(folder: &Path) -> Option<u64> {
-    let disks = Disks::new_with_refreshed_list();
+    let disks = Disks::new_with_refreshed_list().ok()?;
     let mine = disks
         .iter()
         .filter(|disk| folder.starts_with(disk.mount_point()));
