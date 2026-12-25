@@ -29,6 +29,15 @@ impl Stretch {
         }
     }
 
+    /// What it holds is still in the old one, and goes on in the new.
+    pub fn speed(&mut self, speed: f32) {
+        self.speed = speed;
+    }
+
+    pub fn forget(&mut self) {
+        *self = Self::new(self.speed);
+    }
+
     pub fn change(&mut self, samples: &[f32], to: &mut Vec<f32>) {
         if (self.speed - 1.0).abs() < 0.001 {
             self.finish(to);
