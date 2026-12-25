@@ -7,6 +7,7 @@
 //! or when the disk gets full.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -113,8 +114,8 @@ struct Inner {
 pub struct Library {
     folder: PathBuf,
     program: PathBuf,
-    /// For `cup`, in a test.
-    cup_home: Option<PathBuf>,
+    /// What `cup` is told besides, in a test.
+    told: Vec<(&'static str, OsString)>,
     /// A test never meets the real Astral.
     has_astral: bool,
     inner: Mutex<Inner>,
@@ -216,7 +217,10 @@ impl Library {
                 None => home.folder.join("library"),
             },
             program: program.with_file_name(PROGRAM),
-            cup_home: (!is_said).then(|| home.folder.join("communion")),
+            told: match is_said {
+                true => Vec::new(),
+                false => vec![(CUP_HOME, home.folder.join("communion").into())],
+            },
             has_astral: is_usual || std::env::var_os(CUP_ASTRAL).is_some(),
             inner: Mutex::default(),
         };
@@ -362,10 +366,8 @@ impl Library {
             .stderr(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
             // Nobody waits for it any more. It goes on from there the next time.
-            .kill_on_drop(true);
-        if let Some(home) = &self.cup_home {
-            cup.env(CUP_HOME, home);
-        }
+            .kill_on_drop(true)
+            .envs(self.told.iter().map(|(name, value)| (name, value)));
         cup.spawn().map_err(|why| match why.kind() {
             io::ErrorKind::NotFound => Not::later("Communion fetches it, and it isn't here"),
             _ => Not::later(format!("Communion can't be started: {why}")),
@@ -513,6 +515,10 @@ fn free(folder: &Path) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, Write};
+    use std::process::{Child as Program, ChildStdin, ChildStdout};
+
+    use serde_json::{Value, json};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use super::*;
@@ -534,7 +540,7 @@ mod tests {
         let library = Library {
             folder: folder.join("library"),
             program,
-            cup_home: Some(folder.join("communion")),
+            told: vec![(CUP_HOME, folder.join("communion").into())],
             has_astral: true,
             inner: Mutex::default(),
         };
@@ -678,5 +684,170 @@ mod tests {
         for version in ["..", ".", "", "a/b", "a\\b", "c1."] {
             assert!(!is_version(version), "{version:?}");
         }
+    }
+
+    /// A real Astral with a library of its own.
+    struct Shelf {
+        program: Program,
+        asks: Option<ChildStdin>,
+        says: io::BufReader<ChildStdout>,
+    }
+
+    impl Shelf {
+        fn open(folder: &Path) -> (Self, Library) {
+            let path = |name| PathBuf::from(std::env::var_os(name).unwrap());
+            let mut program = std::process::Command::new(path("SHELF"))
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut shelf = Self {
+                asks: program.stdin.take(),
+                says: io::BufReader::new(program.stdout.take().unwrap()),
+                program,
+            };
+            let first = shelf.hears();
+            let said = |name: &str| first[name].as_str().unwrap().into();
+            let library = Library {
+                folder: folder.join("library"),
+                program: path("CUP"),
+                told: vec![
+                    (CUP_HOME, folder.join("communion").into()),
+                    (CUP_ASTRAL, said("astral")),
+                    ("CUP_LIBRARY_KEY", said("key")),
+                ],
+                has_astral: true,
+                inner: Mutex::default(),
+            };
+            library.begin();
+            (shelf, library)
+        }
+
+        fn hears(&mut self) -> Value {
+            let mut line = String::new();
+            self.says.read_line(&mut line).unwrap();
+            serde_json::from_str(&line).unwrap()
+        }
+
+        fn does(&mut self, what: &Value) {
+            writeln!(self.asks.as_ref().unwrap(), "{what}").unwrap();
+            let said = self.hears();
+            assert!(said["did"].is_string(), "{what}: {said}");
+        }
+
+        /// With one file in it, of this many bytes that can't be packed.
+        fn puts(&mut self, id: &str, version: &str, more: Value, size: usize) {
+            let folder = tempfile::tempdir().unwrap();
+            let mut manifest = json!({ "id": id, "version": version, "ships": ["assets"] });
+            let more = more.as_object().unwrap().clone();
+            manifest.as_object_mut().unwrap().extend(more);
+            fs::create_dir(folder.path().join("assets")).unwrap();
+            let mut last = 1_u64;
+            let bytes = std::iter::repeat_with(|| {
+                last = last.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                (last >> 56) as u8
+            });
+            let bytes: Vec<u8> = bytes.take(size).collect();
+            fs::write(folder.path().join("assets/one.bin"), bytes).unwrap();
+            fs::write(folder.path().join("manifest.json"), manifest.to_string()).unwrap();
+            self.does(&json!({ "put": folder.path() }));
+        }
+    }
+
+    impl Drop for Shelf {
+        fn drop(&mut self) {
+            drop(self.asks.take());
+            let _ = self.program.wait();
+        }
+    }
+
+    /// `SHELF=<Astral's test "shelf"> CUP=<its cup.exe> OUTLINES=<their folder> cargo test -- --ignored real_cup`
+    #[tokio::test]
+    #[ignore = "needs a cup and an Astral that are built"]
+    async fn the_real_cup_brings_what_is_there_whatever_happens_on_the_way() {
+        const FUSE: &str = "engine/engine-3d";
+        const CHESS: &str = "game/chess";
+        let folder = tempfile::tempdir().unwrap();
+        let (mut shelf, library) = Shelf::open(folder.path());
+        let fuse = || json!({ "engine": "3d" });
+        let needs = || json!({ "requiresEngine": { "id": "engine-3d", "version": "1.0.0" } });
+        let far = |_, _| {};
+        let size = |folder: &str| {
+            let file = Path::new(folder).join("assets/one.bin");
+            file.metadata().unwrap().len()
+        };
+
+        // A game comes with its Fuse.
+        shelf.puts("engine-3d", "1.0.0", fuse(), 5_000);
+        shelf.puts("chess", "1.0.0", needs(), 6_000);
+        let heard = says(&library, CHESS, 1).await;
+        let mut here = heard.into_iter().next().unwrap();
+        if here.folder.is_none() {
+            assert_eq!(here.trouble, None);
+            here = says(&library, CHESS, 1).await.remove(0);
+        }
+        assert_eq!(size(here.folder.as_ref().unwrap()), 6_000);
+        assert_eq!(size(&here.needs[FUSE]), 5_000);
+
+        // Only Fuse is newer. What is open keeps its own.
+        let (_, open) = library.take(CHESS).unwrap();
+        shelf.puts("engine-3d", "1.1.0", fuse(), 5_500);
+        assert!(matches!(library.fetch(CHESS, far).await, Ok(true)));
+        assert!(is_there(&library, FUSE, "1.0.0"));
+        drop(open);
+        let now = library.take(CHESS).unwrap().0;
+        assert_eq!(size(&now.needs[FUSE]), 5_500);
+        library.begin();
+        assert!(!is_there(&library, FUSE, "1.0.0") && is_there(&library, CHESS, "1.0.0"));
+
+        // The line breaks in the middle.
+        shelf.puts("big", "1.0.0", json!({}), 3_000_000);
+        shelf.does(&json!({ "breaks_after": 1_000_000 }));
+        let mut tries = 0;
+        while library.fetch("game/big", far).await.is_err() {
+            tries += 1;
+            assert!(tries < 3, "it goes on from there");
+        }
+        let big = library.take("game/big").unwrap().0;
+        assert_eq!(size(&big.folder.unwrap()), 3_000_000);
+
+        // The newest is taken back.
+        shelf.puts("chess", "2.0.0", needs(), 7_000);
+        assert!(library.fetch(CHESS, far).await.is_ok());
+        let folder_of = |library: &Library| library.take(CHESS).unwrap().0.folder.unwrap();
+        assert_eq!(size(&folder_of(&library)), 7_000);
+        shelf.does(&json!({ "back": CHESS }));
+        assert!(library.fetch(CHESS, far).await.is_ok());
+        assert_eq!(size(&folder_of(&library)), 6_000);
+
+        // What is here works without Astral, and what isn't says why.
+        shelf.does(&json!({ "do": "stop" }));
+        assert!(matches!(library.fetch(CHESS, far).await, Ok(false)));
+        assert_eq!(size(&folder_of(&library)), 6_000);
+        let not = library.fetch("game/never", far).await.err().unwrap();
+        assert!(!not.why.is_empty());
+        shelf.does(&json!({ "do": "start" }));
+        assert!(matches!(library.fetch(CHESS, far).await, Ok(true)));
+
+        // The land under the weather map.
+        let outlines = std::env::var("OUTLINES").unwrap();
+        let version = json!({ "put": outlines, "thing": crate::outlines::THING,
+                              "version": "1.0.0", "bombers": VERSION });
+        shelf.does(&version);
+        assert!(library.fetch(crate::outlines::THING, far).await.is_ok());
+        let land = library
+            .take(crate::outlines::THING)
+            .unwrap()
+            .0
+            .folder
+            .unwrap();
+        let land = fs::read(Path::new(&land).join(crate::outlines::FILE)).unwrap();
+        let munich = crate::outlines::Within {
+            north: 50.0,
+            south: 46.0,
+            west: 9.0,
+            east: 14.0,
+        };
+        assert!(!crate::outlines::within(&land, munich).is_empty());
     }
 }
