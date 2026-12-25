@@ -23,7 +23,12 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
     ("home", "Home", "desktop board start", false),
     (OPEN, "Open", "app show part start", true),
     ("play", "Play", "game start", true),
-    ("game", "Game", "back to leave enter playing", false),
+    (
+        "game",
+        "Games",
+        "menu list back to leave enter playing",
+        false,
+    ),
     ("panes", "Panes", "windows open apps", false),
     ("close", "Close", "pane quit leave", false),
     ("split", "Split", "pane beside half new", false),

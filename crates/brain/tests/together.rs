@@ -362,6 +362,7 @@ fn a_window_is_given_every_key() {
         keys.sort();
         let all = [
             "alt-a arrange",
+            "alt-b wallpaper",
             "alt-c open calendar",
             "alt-enter open terminal",
             "alt-f expand",
@@ -372,6 +373,7 @@ fn a_window_is_given_every_key() {
             "alt-s split",
             "alt-t theme",
             "alt-w close",
+            "alt-z screensaver",
             "f10 game",
         ];
         assert_eq!(keys, all);
