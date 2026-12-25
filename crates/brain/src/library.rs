@@ -154,6 +154,8 @@ enum Line {
     Getting {
         done: u64,
         size: u64,
+        /// The most it takes on the disk while it comes, packed and unpacked together.
+        room: u64,
     },
     Here {
         #[serde(flatten)]
@@ -382,9 +384,9 @@ impl Library {
                 break;
             };
             match serde_json::from_str(&line) {
-                Ok(Line::Getting { done, size }) => {
+                Ok(Line::Getting { done, size, room }) => {
                     if !std::mem::replace(&mut has_room, true) {
-                        self.make_room(size.saturating_sub(done), free)?;
+                        self.make_room(room.saturating_sub(done), free)?;
                     }
                     far(done, size);
                 }
@@ -540,7 +542,7 @@ mod tests {
         library
     }
 
-    const GETTING: &str = r#"{"now":"getting","thing":"game/chess","done":5,"size":9}"#;
+    const GETTING: &str = r#"{"now":"getting","thing":"game/chess","done":5,"size":9,"room":20}"#;
     const FUSE: &str = r#"{"now":"here","thing":"fuse","version":"f1","size":4,"needs":[]}"#;
     const CHESS: &str = r#"{"now":"here","thing":"game/chess","version":"c1","needs":[{"thing":"fuse","version":"f1"}]}"#;
     const NEWER: &str = r#"{"now":"here","thing":"game/chess","version":"c2","needs":[]}"#;
