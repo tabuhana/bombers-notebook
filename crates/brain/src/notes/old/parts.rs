@@ -48,6 +48,8 @@ pub enum Is {
     },
     Page(super::pages::Page),
     Person(super::people::Person),
+    /// Two people, by their keys.
+    Tie(String, String),
     /// It isn't in the notes, and is only counted with them.
     Setting,
 }

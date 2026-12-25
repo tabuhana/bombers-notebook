@@ -21,6 +21,7 @@ const ROWS: &str = "lists and lines about people";
 const PAGES: &str = "pages about people";
 const PICTURES: &str = "pictures of people";
 const TIES: &str = "ties between people";
+const NAMES: &str = "names of ties between people";
 
 /// What is said of a person, by the names it has in the records.
 const ABOUT: [&str; 11] = [
@@ -133,8 +134,16 @@ pub fn all(folder: &Path, old: &Old, over: &mut Over) {
     for _ in app.there("photo") {
         over.not(PICTURES, "there is no place for them yet");
     }
-    for _ in app.there("tie") {
-        over.not(TIES, "there is no place for them yet");
+    for row in app.there("tie") {
+        let key = |name: &str| row.text(name).map(|id| format!("person/{id}"));
+        let (Some(one), Some(other)) = (key("a"), key("b")) else {
+            over.not(TIES, "it isn't whole in there");
+            continue;
+        };
+        if row.text("label").is_some() {
+            over.not(NAMES, "Termina only keeps that two are linked");
+        }
+        over.puts(row.keys("tie"), TIES, Is::Tie(one, other));
     }
 }
 
@@ -172,6 +181,17 @@ fn page(folder: &Path, row: &Row, over: &mut Over) -> (Vec<String>, Option<Syste
         }
     }
     nothing
+}
+
+/// Links the two.
+pub fn tie(turn: &mut Turn, one: Id, other: Id) -> Result<Id, No> {
+    for end in [one, other] {
+        if turn.look(end)?.is_none() {
+            return Err("you have thrown one of them away here".into());
+        }
+    }
+    turn.link(one, other)?;
+    Ok(one)
 }
 
 /// Its section. Only adds: what the user has said of them already isn't said again.

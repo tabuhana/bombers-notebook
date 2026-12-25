@@ -616,6 +616,7 @@ fn people_are_at_the_top_with_what_was_said_of_them_already() {
         "t",
         &json!({ "a": "A", "b": "M", "label": "Friend" }),
     );
+    pc.record("bombers/tie", "u", &json!({ "a": "A", "b": "gone" }));
     let folder = pc.old().join("people/a-1");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("page.md"), "Met at school\n\n- likes rain\n").unwrap();
@@ -640,7 +641,7 @@ fn people_are_at_the_top_with_what_was_said_of_them_already() {
     assert_eq!(count(&report, "lists and lines about people"), (2, 2, 0, 0));
     assert_eq!(count(&report, "pages about people"), (1, 1, 0, 0));
     assert_eq!(count(&report, "pictures of people"), (1, 0, 0, 1));
-    assert_eq!(count(&report, "ties between people"), (1, 0, 0, 1));
+    assert_eq!(count(&report, "ties between people"), (2, 1, 0, 1));
     let lines = |pc: &Pc, path: &[&str]| {
         pc.sees(|book| {
             let id = book.things.section_id(path)?.unwrap();
@@ -664,6 +665,15 @@ fn people_are_at_the_top_with_what_was_said_of_them_already() {
     let has = |path: &[&str]| pc.sees(|book| Ok(book.things.section_id(path)?.is_some()));
     assert!(!has(&["Anna", "Work"]), "there was nothing in it");
     assert!(has(&["Notebook", "Money"]) && !has(&["Money"]));
+    let linked = |path: &[&str]| {
+        pc.sees(|book| {
+            let id = book.things.section_id(path)?.unwrap();
+            let mut sections = book.things.sections()?.into_iter();
+            Ok(sections.find(|one| one.id == id).unwrap().linked.len())
+        })
+    };
+    assert_eq!((linked(&["Anna"]), linked(&["Notebook", "Money"])), (1, 1));
+    assert_eq!(count(&report, "names of ties between people"), (1, 0, 0, 1));
 
     assert_eq!(count(&pc.brings(), "people"), (2, 0, 2, 0));
     assert_eq!(lines(&pc, &["Anna"]), right);

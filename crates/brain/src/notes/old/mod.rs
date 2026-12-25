@@ -448,19 +448,29 @@ impl Bring {
                 count,
                 is_counted,
             } => {
-                let before = ledger.came.get(habit).and_then(|id| id.parse().ok());
-                let habit = self.came.get(habit).copied().or(before);
+                let habit = self.id(habit, ledger);
                 let habit = habit.ok_or("its habit didn't come over")?;
                 self.tick(turn, habit, *day, *count, *is_counted)?
             }
             Is::Page(page) => page_of(turn, page)?,
             Is::Person(person) => people::person_of(turn, person)?,
+            Is::Tie(one, other) => {
+                let ends = self.id(one, ledger).zip(self.id(other, ledger));
+                let (one, other) = ends.ok_or("one of them didn't come over")?;
+                people::tie(turn, one, other)?
+            }
             Is::Setting => return Ok(None),
         };
         for key in &item.keys {
             self.came.insert(key.clone(), id);
         }
         Ok(Some(id))
+    }
+
+    /// Of what came now or another time.
+    fn id(&self, key: &str, ledger: &Ledger) -> Option<Id> {
+        let before = || ledger.came.get(key)?.parse().ok();
+        self.came.get(key).copied().or_else(before)
     }
 
     fn pieces(&self, turn: &mut Turn, pieces: &[(Piece, Set)]) -> Result<Id, No> {
