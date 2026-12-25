@@ -19,6 +19,7 @@ mod music;
 mod network;
 mod notes;
 pub mod open;
+mod outlines;
 mod pin;
 mod play_key;
 mod played;

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use shared::see::{Town, WeatherMap};
 use tokio::time::sleep;
 
+use crate::outlines::{self, Within};
 use crate::weather::{self, Trouble};
 
 const ACROSS: usize = 16;
@@ -150,6 +151,12 @@ fn read(town: &Town, said: &[Said], at: Timestamp) -> Option<WeatherMap> {
     });
     let points = points(town);
     let (first, last) = (points.first()?, points.last()?);
+    let lines = outlines::within(Within {
+        north: first.0,
+        south: last.0,
+        west: first.1,
+        east: last.1,
+    });
     Some(WeatherMap {
         town: town.clone(),
         at,
@@ -159,12 +166,15 @@ fn read(town: &Town, said: &[Said], at: Timestamp) -> Option<WeatherMap> {
         west: first.1,
         east: last.1,
         rain: rain.collect::<Option<_>>()?,
+        lines,
         hours,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use shared::see::OutlineOf;
+
     use super::*;
 
     fn town(north: f64, east: f64) -> Town {
@@ -215,6 +225,7 @@ mod tests {
         );
         assert_eq!(map.hours[0].to_string(), "2026-12-25T14:00:00Z");
         assert!(map.east > 180.0, "it goes on past the date line");
+        assert!(map.lines.iter().any(|line| line.of == OutlineOf::Shore));
         assert!(read(&at, &said(&[Some(1.0)]), Timestamp::UNIX_EPOCH).is_none());
         assert!(read(&at, &said(&[None, None])[1..], Timestamp::UNIX_EPOCH).is_none());
     }

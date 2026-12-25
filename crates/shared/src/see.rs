@@ -179,6 +179,29 @@ pub struct WeatherMap {
     pub hours: Vec<Timestamp>,
     /// For each of the hours, row by row: millimetres in the hour before it.
     pub rain: Vec<Vec<f32>>,
+    pub lines: Vec<Outline>,
+}
+
+/// One line under the rain.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Outline {
+    pub of: OutlineOf,
+    /// How far across and how far down each point is: 0, 0 is the first point of the rain and
+    /// 1, 1 the last. The ends of a line can be outside.
+    pub points: Vec<(f32, f32)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OutlineOf {
+    /// Of the sea.
+    Shore,
+    Lake,
+    /// Between countries.
+    Border,
+    /// Between countries that don't agree on it, usually dashed.
+    Disputed,
+    Province,
 }
 
 impl Town {

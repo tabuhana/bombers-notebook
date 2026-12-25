@@ -154,7 +154,8 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - A drawing is what was done, in turn. An eraser and a fill only know what was drawn before them, never the text.
 - When a game was last played is known from its sound, which is there for as long as it is open.
 - Every point of the rain map counts as a question to Open-Meteo, which gives 600 a minute for free and only to programs
-  without ads or subscriptions. So it has few points and is good for an hour.
+  without ads or subscriptions. So it has few points and is good for an hour. The land under it is `outlines.bin`, made
+  from Natural Earth (public domain) by `scripts/outlines.py`, so no map is ever asked for online.
 - A timer is an end, never a count, so a PC that slept is right at once. A reminder that was missed rings once.
 - The look shows what rang, and Windows does too while the user is in another program. While Clock is locked nobody
   is told what it was.
