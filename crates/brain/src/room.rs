@@ -905,4 +905,30 @@ mod tests {
         room.hear(News::Left(1));
         assert!(!room.is_needed());
     }
+
+    #[tokio::test]
+    async fn the_music_is_told_to_who_looks_and_only_when_it_changes() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut room = open(folder.path());
+        let (tell, mut hears) = unbounded_channel();
+        room.hear(News::Came(1, tell, None));
+        room.hear(News::Said(1, Ask::Sees(vec![See::Music])));
+        room.settle();
+        let mut speed = || {
+            let Ok(Tell::Seen { seen, .. }) = hears.try_recv() else {
+                return None;
+            };
+            let Seen::Music(music) = *seen else {
+                panic!("it said something else");
+            };
+            Some(music.speed)
+        };
+        assert_eq!(speed(), Some(1.0));
+        room.settle();
+        assert_eq!(speed(), None);
+        let to = shared::see::Tune::Speed(1.5);
+        room.hear(News::Said(1, Ask::Tune { n: 1, to }));
+        room.settle();
+        assert_eq!(speed(), Some(1.5));
+    }
 }

@@ -349,7 +349,7 @@ impl Player {
                 });
                 return None;
             }
-            Tune::Drop { index } => self.drop(index),
+            Tune::Drop { index } => self.take_off(index),
             Tune::Jump { index } if index < self.kept.list.len() => {
                 self.play(index, 0.0);
                 None
@@ -673,7 +673,7 @@ impl Player {
         None
     }
 
-    fn drop(&mut self, index: usize) -> Trouble {
+    fn take_off(&mut self, index: usize) -> Trouble {
         if index >= self.kept.list.len() {
             return Some(NOT_HERE.into());
         }

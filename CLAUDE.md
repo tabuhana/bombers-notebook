@@ -34,6 +34,10 @@ crates/brain/src/       `bombers.exe`
   play_key.rs           the play key, and what Windows shows of what is playing
   showing.rs            what is on everyone's screen, kept up only while somebody looks
   weather.rs            the forecast, and finding a town
+  music/                the player. mod.rs: the list and what comes next; song.rs: one song on its own thread;
+                        source.rs, aac.rs, net.rs, hls.rs, ts.rs, titles.rs: files and stations, read; resample.rs,
+                        stretch.rs, equal.rs: how it sounds; pipe.rs, out.rs: to the speakers; spectrum.rs;
+                        files.rs: folders, tags and covers; stations.rs: finding one
   monitor.rs            how this PC is doing. cards.rs and network.rs ask Windows for a part of it
   ai.rs                 talking to an AI, over the internet or on this PC
   answers.rs            what it is being asked, and by whom
@@ -113,6 +117,14 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   changes. What nobody looks at isn't read. A locked section answers `Seen::Locked`, and nothing more.
 - The forecast is Open-Meteo's, which asks to be named beside it. It hears nothing but the town the user picked, and
   is asked again after half an hour, only while the weather is on a screen. No town is ever guessed.
+- Bombers plays the music itself, so it goes on with the window closed, unless `background` is off. The list, the place
+  in it and the stations that are kept are in `music.json`, and pictures out of songs in `covers`.
+- Only the user's own Bombers is ever heard. With a folder from `BOMBERS_HOME` it all runs, as long as it would, silently.
+- Each song has a thread that reads ahead by half a second. Another song just begins in the pipe, and the old thread
+  ends by itself, because whoever has to tell it something is gone. Nothing waits for a slow station.
+- Paused, the speakers are let go after 5 seconds, so that the PC can sleep. A station isn't paused but left.
+- A list from the internet only ever leads to the internet, never to a file on this PC.
+- Stations are from Radio Browser's list, which is free to use. SomaFM's own rules forbid other programs.
 - With a `pretend.json` in a folder that isn't the user's own, everything on the screen is answered from it: no
   internet, no sound. It is a list of `{"see": ..., "seen": ...}`, as in `Tell::Seen`.
 - What is in the bar at the bottom is kept here (`Chosen.bar`), as lines that could be typed.
