@@ -118,14 +118,17 @@ impl Keeps for FoodGoal {
 
 impl Keeps for Exercise {
     const PATH: &'static [&'static str] = &["workout", PLAN];
-    const NAMES: &'static [&'static str] = &["name", "on", "sets", "reps", "weight"];
+    const NAMES: &'static [&'static str] =
+        &["name", "routine", "on", "sets", "reps", "to", "weight"];
 
     fn read(of: &Of) -> Option<Self> {
         Some(Self {
             name: of.set.name("name")?,
-            on: of.set.choice("on")?,
+            routine: of.set.own("routine"),
+            on: of.set.choice("on"),
             sets: of.set.read("sets").unwrap_or(1),
             reps: of.set.read("reps").unwrap_or(1),
+            reps_to: of.set.read("to"),
             weight: of.set.number("weight"),
         })
     }
@@ -133,9 +136,11 @@ impl Keeps for Exercise {
     fn write(&self, _: u8) -> (Set, Option<Date>) {
         let set = Set::default()
             .put("name", &self.name)
-            .choose("on", Some(self.on))
+            .maybe("routine", self.routine.as_ref())
+            .choose("on", self.on)
             .put("sets", self.sets)
             .put("reps", self.reps)
+            .maybe("to", self.reps_to)
             .maybe("weight", self.weight);
         (set, None)
     }

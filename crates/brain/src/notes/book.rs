@@ -310,6 +310,14 @@ impl Write<'_> {
         each!(piece, one => add(turn, one, digits))
     }
 
+    /// As it was somewhere else, with the names that have no place in the part. It is read again
+    /// right away, and isn't there when it came out different.
+    pub fn brings(&self, turn: &mut Turn, piece: &Piece, more: &Set) -> Result<Id, Trouble> {
+        is_right(piece)?;
+        let digits = self.book(turn).digits()?;
+        each!(piece, one => bring(turn, one, more, digits))
+    }
+
     fn changes(&self, turn: &mut Turn, id: Id, to: &Piece) -> Result<(), Trouble> {
         is_right(to)?;
         let digits = self.book(turn).digits()?;
@@ -485,6 +493,30 @@ fn add<T: Keeps>(turn: &mut Turn, one: &T, digits: u8) -> Result<Id, Trouble> {
     let above = turn.section(&path)?;
     let (set, day) = one.write(digits);
     Ok(turn.add(last(above), &set.said(), day)?)
+}
+
+fn bring<T: Keeps + PartialEq>(
+    turn: &mut Turn,
+    one: &T,
+    more: &Set,
+    digits: u8,
+) -> Result<Id, Trouble> {
+    let path = one.path();
+    let path: Vec<&str> = path.iter().map(String::as_str).collect();
+    let above = turn.section(&path)?;
+    let (mut set, day) = one.write(digits);
+    if let Some(began) = more
+        .one(money::ANCHOR)
+        .filter(|_| T::NAMES.contains(&money::ANCHOR))
+    {
+        set = set.put(money::ANCHOR, began);
+    }
+    let id = turn.add(last(above), &set.with_rest(more, T::NAMES).said(), day)?;
+    if read_one::<T>(turn, id, digits).is_ok_and(|read| read == *one) {
+        return Ok(id);
+    }
+    turn.delete(id)?;
+    Err("It came out different".into())
 }
 
 fn set_of(turn: &Turn, id: Id) -> Result<Set, Trouble> {

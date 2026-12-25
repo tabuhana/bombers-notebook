@@ -266,13 +266,20 @@ pub struct Workouts {
     pub best: Vec<Lifted>,
 }
 
-/// A line of the week's plan.
+/// A line of the plan.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Exercise {
     pub name: String,
-    pub on: Weekday,
+    /// Such as `Push`, for the ones that are done together.
+    #[serde(default)]
+    pub routine: Option<String>,
+    /// None for one that is done on any day.
+    pub on: Option<Weekday>,
     pub sets: u32,
     pub reps: u32,
+    /// From `reps` up to this many.
+    #[serde(default)]
+    pub reps_to: Option<u32>,
     pub weight: Option<f64>,
 }
 

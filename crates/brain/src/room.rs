@@ -7,7 +7,7 @@ use std::process::Child;
 
 use anyhow::{Context, Result};
 use jiff::Timestamp;
-use shared::parts::{CLOCK, Notice, Timing, Write};
+use shared::parts::{CLOCK, NOTEBOOK, Notice, Timing, Write};
 use shared::see::{See, Seen};
 use shared::{
     Ask, By, Choice, Chosen, Do, EVERYTHING, GAMES, Home, Key, Locking, Look, Mixer, NewAi, OPEN,
@@ -80,6 +80,8 @@ pub struct Room {
     apps: Apps,
     /// What rang, for Windows to show.
     rang: Vec<Notice>,
+    /// What came from the old Bombers, until there is a look to show it.
+    came: Option<Notice>,
     /// What everyone knows of them.
     mixer: Mixer,
     known_lock: shared::Lock,
@@ -144,6 +146,7 @@ impl Room {
             bell: Bell::new(home),
             apps: Apps::new(home, say.clone()),
             rang: Vec::new(),
+            came: None,
             settings,
             home: home.clone(),
             folder,
@@ -263,6 +266,16 @@ impl Room {
         self.rang.extend(due);
     }
 
+    fn tell_what_came(&mut self) {
+        let mut looks = self.who.iter().filter(|(_, who)| who.look.is_some());
+        let look = looks.next().map(|(id, _)| *id);
+        if let Some(id) = look
+            && let Some(came) = self.came.take()
+        {
+            self.tell(id, Tell::Notice(came));
+        }
+    }
+
     fn has_look(&self) -> bool {
         self.who.values().any(|who| who.look.is_some())
     }
@@ -350,6 +363,14 @@ impl Room {
                     Err(why) => Some(why),
                 };
                 self.done.push((id, n, trouble));
+            }
+            News::Notes(notes::Word::Came(text)) => {
+                self.came = Some(Notice {
+                    section: NOTEBOOK.into(),
+                    text,
+                    at: Timestamp::now(),
+                });
+                self.tell_what_came();
             }
             News::Notes(notes::Word::Times(reminders, places)) => {
                 self.clock.times(reminders, places);
@@ -534,6 +555,7 @@ impl Room {
             lock: self.known_lock.clone(),
         };
         self.tell(id, Tell::State(state));
+        self.tell_what_came();
     }
 
     fn leave(&mut self, id: u64) {

@@ -8,6 +8,7 @@ mod habits;
 mod meant;
 mod money;
 mod moods;
+pub mod old;
 mod pages;
 mod repeat;
 mod set;
@@ -49,6 +50,8 @@ type Asked = (u64, u64);
 pub enum Word {
     /// The ids of what is new, or why nothing was changed.
     Wrote(Asked, Result<Vec<Option<String>>, String>),
+    /// From the Bombers from before, or why that went wrong.
+    Came(String),
     /// The clock needs these all the time.
     Times(Vec<Kept<Reminder>>, Vec<Kept<Place>>),
 }
@@ -69,6 +72,7 @@ impl Notes {
         let (tell, orders) = mpsc::channel();
         let shelf = Shelf {
             file: file(home),
+            old: old::folder(home),
             open: None,
             tell: tell.clone(),
             say,
@@ -116,6 +120,8 @@ fn today() -> Date {
 
 struct Shelf {
     file: Option<PathBuf>,
+    /// Of the Bombers from before.
+    old: Option<PathBuf>,
     open: Option<Open>,
     tell: Sender<Order>,
     say: UnboundedSender<News>,
@@ -137,6 +143,8 @@ struct Open {
 
 impl Shelf {
     fn stay(mut self, orders: &Receiver<Order>) {
+        // Whatever is asked for meanwhile waits until this is done.
+        self.bring();
         // There may be reminders in it, that ring with the window closed.
         if self.file.as_deref().is_some_and(Path::exists) {
             let _ = self.open();
@@ -163,6 +171,19 @@ impl Shelf {
             for answer in std::mem::take(&mut self.answers) {
                 let _ = self.say.send(News::Notes(answer));
             }
+        }
+    }
+
+    fn bring(&self) {
+        let (Some(old), Some(file)) = (&self.old, &self.file) else {
+            return;
+        };
+        let said = match old::bring(old, file, self.today) {
+            Ok(report) => old::told(&report),
+            Err(why) => Some(format!("Nothing came over from the old Bombers. {}", why.0)),
+        };
+        if let Some(said) = said {
+            let _ = self.say.send(News::Notes(Word::Came(said)));
         }
     }
 
