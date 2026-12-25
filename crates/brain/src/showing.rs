@@ -1,0 +1,237 @@
+//! What everyone has on the screen of the weather, the music and this PC. Only what somebody
+//! looks at is kept up.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use shared::see::{See, Seen, Town};
+use shared::{Home, Lock, Tell};
+use tokio::sync::mpsc::UnboundedSender;
+use tokio::task::AbortHandle;
+
+use crate::room::News;
+use crate::{monitor, weather};
+
+pub struct Showing {
+    say: UnboundedSender<News>,
+    weather: PathBuf,
+    /// By who looks.
+    sees: BTreeMap<u64, BTreeSet<See>>,
+    running: BTreeMap<See, Running>,
+    /// The last there was of what is running.
+    known: BTreeMap<See, Seen>,
+    lock: Lock,
+}
+
+/// It ends when it is dropped.
+enum Running {
+    Monitor(#[expect(dead_code, reason = "it is only kept")] monitor::Watch),
+    Task(AbortHandle),
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Self::Task(task) = self {
+            task.abort();
+        }
+    }
+}
+
+impl Showing {
+    pub fn new(home: &Home, say: UnboundedSender<News>, lock: Lock) -> Self {
+        Self {
+            say,
+            weather: weather::file(&home.folder),
+            sees: BTreeMap::new(),
+            running: BTreeMap::new(),
+            known: BTreeMap::new(),
+            lock,
+        }
+    }
+
+    /// All that this one looks at, in place of before. Gives what it can be told already.
+    pub fn said(&mut self, id: u64, sees: Vec<See>) -> Vec<Tell> {
+        let sees: BTreeSet<See> = sees.into_iter().collect();
+        let before = self.sees.insert(id, sees.clone()).unwrap_or_default();
+        self.keep_up();
+        let new = sees.difference(&before);
+        new.filter_map(|see| Some(tell(see, self.now(see)?)))
+            .collect()
+    }
+
+    pub fn left(&mut self, id: u64) {
+        self.sees.remove(&id);
+        self.keep_up();
+    }
+
+    /// Gives what to tell, and to whom.
+    pub fn heard(&mut self, see: See, seen: Seen) -> Vec<(u64, Tell)> {
+        // The last words of one that was just stopped.
+        if !self.running.contains_key(&see) {
+            return Vec::new();
+        }
+        self.known.insert(see.clone(), seen);
+        self.for_everyone([&see])
+    }
+
+    /// What was closed is hidden, and what was opened comes.
+    pub fn lock(&mut self, lock: Lock) -> Vec<(u64, Tell)> {
+        let before = std::mem::replace(&mut self.lock, lock);
+        self.keep_up();
+        let all: BTreeSet<See> = self.sees.values().flatten().cloned().collect();
+        let changed = all.iter().filter(|see| {
+            let section = see.section();
+            before.shows(section) != self.lock.shows(section)
+        });
+        self.for_everyone(changed)
+    }
+
+    pub fn pick(&mut self, town: Town) -> Result<(), String> {
+        weather::pick(&self.weather, town)?;
+        self.running.remove(&See::Weather);
+        self.known.remove(&See::Weather);
+        self.keep_up();
+        Ok(())
+    }
+
+    fn for_everyone<'a>(&self, sees: impl IntoIterator<Item = &'a See>) -> Vec<(u64, Tell)> {
+        let mut told = Vec::new();
+        for see in sees {
+            let Some(seen) = self.now(see) else {
+                continue;
+            };
+            let who = self.sees.iter().filter(|(_, sees)| sees.contains(see));
+            told.extend(who.map(|(id, _)| (*id, tell(see, seen.clone()))));
+        }
+        told
+    }
+
+    fn now(&self, see: &See) -> Option<Seen> {
+        if !self.lock.shows(see.section()) {
+            return Some(Seen::Locked);
+        }
+        self.known.get(see).cloned()
+    }
+
+    fn keep_up(&mut self) {
+        let wanted: BTreeSet<See> = self.sees.values().flatten().cloned().collect();
+        let is_wanted = |see: &See| wanted.contains(see) && self.lock.shows(see.section());
+        self.running.retain(|see, _| is_wanted(see));
+        let new: Vec<&See> = wanted
+            .iter()
+            .filter(|see| is_wanted(see) && !self.running.contains_key(see))
+            .collect();
+        for see in new {
+            if let Some(running) = self.run(see) {
+                self.running.insert(see.clone(), running);
+            }
+        }
+        self.known.retain(|see, _| self.running.contains_key(see));
+    }
+
+    fn run(&self, see: &See) -> Option<Running> {
+        let (say, of) = (self.say.clone(), see.clone());
+        let say = move |seen| drop(say.send(News::Seen(of.clone(), Box::new(seen))));
+        let task = match see {
+            See::Monitor => {
+                let say = move |looked: anyhow::Result<_>| {
+                    say(looked.map_or_else(|why| Seen::Trouble(format!("{why:#}")), Seen::Monitor));
+                };
+                return Some(Running::Monitor(monitor::watch(say)));
+            }
+            See::Weather => {
+                let file = self.weather.clone();
+                tokio::spawn(async move {
+                    let say = |found: Result<_, _>| {
+                        say(found.map_or_else(Seen::Trouble, Seen::Weather));
+                    };
+                    weather::keep_up(file, say).await;
+                })
+            }
+            See::Towns { words } => {
+                let words = words.clone();
+                tokio::spawn(async move {
+                    let found = weather::towns(&words).await;
+                    say(found.map_or_else(Seen::Trouble, Seen::Towns));
+                })
+            }
+            // Bombers can't play music yet.
+            See::Music | See::Spectrum => return None,
+        };
+        Some(Running::Task(task.abort_handle()))
+    }
+}
+
+fn tell(see: &See, seen: Seen) -> Tell {
+    Tell::Seen {
+        see: see.clone(),
+        seen: Box::new(seen),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+    fn showing() -> (Showing, UnboundedReceiver<News>, tempfile::TempDir) {
+        let folder = tempfile::tempdir().unwrap();
+        let (say, hears) = unbounded_channel();
+        let home = Home::new(folder.path().into()).unwrap();
+        (Showing::new(&home, say, Lock::default()), hears, folder)
+    }
+
+    fn weather_locked() -> Lock {
+        Lock {
+            is_made: true,
+            locked: ["weather".to_owned()].into(),
+            ..Lock::default()
+        }
+    }
+
+    fn trouble() -> Seen {
+        Seen::Trouble("none".into())
+    }
+
+    #[tokio::test]
+    async fn it_runs_once_for_everyone_and_only_while_somebody_looks() {
+        let (mut showing, _hears, _folder) = showing();
+        assert!(showing.said(1, vec![See::Weather]).is_empty());
+        assert_eq!(showing.heard(See::Weather, trouble()).len(), 1);
+        // Whoever comes later is told what there is.
+        let told = showing.said(2, vec![See::Weather]);
+        assert_eq!(told, [tell(&See::Weather, trouble())]);
+        assert_eq!(showing.heard(See::Weather, trouble()).len(), 2);
+        assert_eq!(showing.running.len(), 1);
+        assert!(showing.said(1, Vec::new()).is_empty());
+        assert_eq!(showing.running.len(), 1);
+        showing.left(2);
+        assert!(showing.running.is_empty() && showing.known.is_empty());
+        assert!(showing.heard(See::Weather, trouble()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn what_is_locked_says_only_that_and_stops() {
+        let (mut showing, _hears, _folder) = showing();
+        showing.said(1, vec![See::Weather]);
+        showing.heard(See::Weather, trouble());
+        let told = showing.lock(weather_locked());
+        assert_eq!(told, [(1, tell(&See::Weather, Seen::Locked))]);
+        assert!(showing.running.is_empty() && showing.known.is_empty());
+        let told = showing.said(2, vec![See::Weather]);
+        assert_eq!(told, [tell(&See::Weather, Seen::Locked)]);
+        // It comes again with the next thing that is known.
+        assert!(showing.lock(Lock::default()).is_empty());
+        assert_eq!(showing.heard(See::Weather, trouble()).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn without_a_town_it_says_to_pick_one_and_asks_nobody() {
+        let (mut showing, mut hears, _folder) = showing();
+        showing.said(1, vec![See::Weather]);
+        let Some(News::Seen(See::Weather, seen)) = hears.recv().await else {
+            panic!("it said something else");
+        };
+        assert!(matches!(*seen, Seen::Trouble(why) if why.starts_with("Pick a place")));
+    }
+}

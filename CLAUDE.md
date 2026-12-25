@@ -32,6 +32,9 @@ crates/brain/src/       `bombers.exe`
   mixer.rs              how loud each thing should be, and which one the play key is for
   speakers.rs           which speakers this PC has
   play_key.rs           the play key, and what Windows shows of what is playing
+  showing.rs            what is on everyone's screen, kept up only while somebody looks
+  weather.rs            the forecast, and finding a town
+  monitor.rs            how this PC is doing. cards.rs and network.rs ask Windows for a part of it
   ai.rs                 talking to an AI, over the internet or on this PC
   answers.rs            what it is being asked, and by whom
   lock.rs               what is locked, what the PIN has opened, and the wait after a wrong one
@@ -108,6 +111,9 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - A sound says which `section` it is from. While that is closed its name and song are hidden, also in Windows.
 - A look says all that it shows (`Ask::Sees`), and gets each of those whole (`Tell::Seen`), at once and whenever it
   changes. What nobody looks at isn't read. A locked section answers `Seen::Locked`, and nothing more.
+- The forecast is Open-Meteo's, which asks to be named beside it. It hears nothing but the town the user picked, and
+  is asked again after half an hour, only while the weather is on a screen. No town is ever guessed.
+- A number this PC doesn't tell is left out, never made up. A processor's heat only counts once it has moved.
 - `lock` without a PIN has the look open `locks`, where one is made.
 - Anyone may close (`lock`). While all of Bombers is closed only what is in `WHILE_LOCKED` is done.
 - It hides, and scrambles nothing: whoever opens the files elsewhere can read them. The settings have to say so.

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 
 use anyhow::{Context, Result};
+use shared::see::{See, Seen};
 use shared::{
     Ask, By, Choice, Chosen, Do, EVERYTHING, GAMES, Home, Key, Locking, Look, Mixer, NewAi, OPEN,
     Press, Question, SAME, SPEAKS, Secret, Sound, State, Tell, Theme, Thing, VERSION, Wrong,
@@ -19,6 +20,7 @@ use crate::lock::{Lock, NO_PIN, Tried};
 use crate::mixer::{Pressed, Sounds};
 use crate::play_key::Playing;
 use crate::settings::{self, Kind, Settings};
+use crate::showing::Showing;
 use crate::startup::Startup;
 use crate::store::Store;
 use crate::{keys, open, speakers, themes};
@@ -34,6 +36,8 @@ pub enum News {
     Answered(u64, u64, Option<String>),
     /// Somebody's PIN was looked at.
     Tried(u64, u64, Tried),
+    /// There is something new of what somebody has on the screen.
+    Seen(See, Box<Seen>),
     /// Something in the themes folder changed.
     Themes,
     /// Some were plugged in or out.
@@ -55,6 +59,7 @@ pub struct Room {
     answers: Answers,
     speakers: Vec<Choice>,
     lock: Lock,
+    showing: Showing,
     /// What everyone knows of them.
     mixer: Mixer,
     known_lock: shared::Lock,
@@ -107,14 +112,16 @@ impl Room {
     pub fn open(home: &Home, say: UnboundedSender<News>) -> Result<Self> {
         let folder = home.folder.join("themes");
         let (themes, theme_troubles) = themes::all(&folder);
+        let lock = Lock::open(Store::new(home), say.clone())?;
         let mut room = Self {
+            showing: Showing::new(home, say.clone(), lock.shown()),
             settings: Settings::open(&home.folder)?,
             home: home.clone(),
             folder,
             themes,
             theme_troubles,
             sounds: Sounds::default(),
-            lock: Lock::open(Store::new(home), say.clone())?,
+            lock,
             known_lock: shared::Lock::default(),
             answers: Answers::new(home, say),
             speakers: speakers::all(),
@@ -252,6 +259,10 @@ impl Room {
                 let trouble = self.lock.tried(tried, self.who.contains_key(&id)).err();
                 self.done.push((id, n, trouble));
             }
+            News::Seen(see, seen) => {
+                let told = self.showing.heard(see, *seen);
+                self.tell_each(told);
+            }
             News::Themes => self.themes_changed = true,
             News::Speakers => self.speakers_changed = true,
             News::Press(press) => self.pass_press(self.sounds.press(press)),
@@ -287,6 +298,8 @@ impl Room {
         if lock != self.known_lock {
             self.known_lock = lock;
             self.tell_all(|_| Tell::Lock(self.known_lock.clone()));
+            let told = self.showing.lock(self.known_lock.clone());
+            self.tell_each(told);
         }
         let mixer = self.mix();
         if mixer != self.mixer {
@@ -322,6 +335,13 @@ impl Room {
                 let presses = self.sounds.said(id, sounds);
                 return self.pass_presses(presses);
             }
+            Ask::Sees(sees) => {
+                for tell in self.showing.said(id, sees) {
+                    self.tell(id, tell);
+                }
+                return;
+            }
+            Ask::WeatherAt { n, town } => (n, self.showing.pick(town).err()),
             Ask::Do { n, what } => match self.does(id, n, &what) {
                 Some(trouble) => (n, trouble),
                 None => return,
@@ -391,6 +411,7 @@ impl Room {
 
     fn leave(&mut self, id: u64) {
         self.who.remove(&id);
+        self.showing.left(id);
         self.answers.stop(|who, _, _, _| who == id);
         self.answers.stopped.retain(|(who, _)| *who != id);
         if self.in_use == Some(id) {
@@ -540,8 +561,13 @@ impl Room {
 
     /// With the number to answer, if it has to wait until Bombers is opened.
     fn is_behind_the_lock(&self, ask: &Ask) -> Option<u64> {
-        if self.lock.shown().shows_anything() {
-            return None;
+        let lock = self.lock.shown();
+        match ask {
+            Ask::WeatherAt { n, .. } => {
+                return (!lock.shows(See::Weather.section())).then_some(*n);
+            }
+            _ if lock.shows_anything() => return None,
+            _ => {}
         }
         match ask {
             Ask::Do { n, what } if !WHILE_LOCKED.contains(&what.id.as_str()) => Some(*n),
@@ -725,6 +751,12 @@ impl Room {
     fn tell(&self, id: u64, tell: Tell) {
         if let Some(who) = self.who.get(&id) {
             let _ = who.tell.send(tell);
+        }
+    }
+
+    fn tell_each(&self, told: Vec<(u64, Tell)>) {
+        for (id, tell) in told {
+            self.tell(id, tell);
         }
     }
 
