@@ -334,6 +334,35 @@ fn a_wrong_word_does_nothing_and_says_so() {
 }
 
 #[test]
+fn a_window_is_given_every_key() {
+    let changed = "bars = 'outside'\nitems = 'glass'\ntheme = 'jade-horse'\nview = '3d'\n\n\
+                   [glass]\n\n[solid]\nfont = 'plain'\n";
+    for chosen in ["", changed] {
+        let pc = Pc::new();
+        let settings = format!("background = 'off'\n{chosen}");
+        std::fs::write(pc.file("settings.toml"), settings).unwrap();
+        let window = pc.window();
+        let keys = window.state().chosen.keys.iter();
+        let mut keys: Vec<_> = keys.map(|(key, what)| format!("{key} {what}")).collect();
+        keys.sort();
+        let all = [
+            "alt-a arrange",
+            "alt-c open calendar",
+            "alt-enter open terminal",
+            "alt-f expand",
+            "alt-h home",
+            "alt-m bottom-bar",
+            "alt-n open notebook",
+            "alt-s split",
+            "alt-t theme",
+            "alt-w close",
+            "f10 game",
+        ];
+        assert_eq!(keys, all);
+    }
+}
+
+#[test]
 fn a_theme_put_in_the_folder_shows_by_itself() {
     let pc = Pc::new();
     let mut window = pc.window();

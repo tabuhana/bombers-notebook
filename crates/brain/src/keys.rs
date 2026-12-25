@@ -15,6 +15,7 @@ const FIRST: &[(&str, &str)] = &[
     ("alt-n", "open notebook"),
     ("alt-c", "open calendar"),
     ("alt-enter", "open terminal"),
+    ("alt-m", "bottom-bar"),
     ("f10", "game"),
 ];
 

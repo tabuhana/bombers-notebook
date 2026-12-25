@@ -10,7 +10,7 @@ use crate::{Choice, Do, Key, Mixer, Press, Sound, Theme, Thing};
 /// Goes up when a message changes in a way the other side can't read.
 pub const SPEAKS: u32 = 4;
 /// Of Bombers as a whole, with its window. Every one the user gets has the next number.
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

@@ -32,6 +32,12 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
     ("widgets", "Widgets", "home add board", false),
     ("pictures", "Pictures", "home add photos images", false),
     ("wallpaper", "Wallpaper", "home background picture", false),
+    (
+        "bottom-bar",
+        "Bottom bar",
+        "show hide dock row apps music",
+        false,
+    ),
     ("undo", "Undo", "back mistake", false),
     ("redo", "Redo", "again forward", false),
     ("minimize", "Minimize", "window hide small", false),
