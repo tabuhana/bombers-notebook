@@ -52,11 +52,10 @@ pub fn all(old: &Old, here: &Here, over: &mut Over) -> Chosen {
     let weather = old.app("weather");
     let active = weather.settings.get("active").and_then(|id| id.as_str());
     let is_active = |row: &&Row| [Some(row.id.as_str()), row.text("old_id")].contains(&active);
-    let mut places = weather.there("place");
-    let shown = places
-        .clone()
+    let shown = weather
+        .there("place")
         .find(|row| active.is_some() && is_active(row))
-        .or_else(|| places.next());
+        .or_else(|| weather.there("place").next());
     for row in weather.there("place") {
         const WHAT: &str = "weather places";
         if shown.is_none_or(|shown| !std::ptr::eq(shown, row)) {

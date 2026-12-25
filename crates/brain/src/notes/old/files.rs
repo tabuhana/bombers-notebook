@@ -49,10 +49,7 @@ pub fn called(app: &str, kind: &str) -> Option<&'static str> {
 }
 
 pub fn read(app: &str, data: &Names) -> App {
-    let mut to = App {
-        settings: data.clone(),
-        ..App::default()
-    };
+    let mut to = App::of(data.clone());
     match app {
         "moods" => moods(data, &mut to),
         "calendar" => calendar(data, &mut to),

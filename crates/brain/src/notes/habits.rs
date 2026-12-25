@@ -11,7 +11,6 @@ use super::set::{Set, number};
 
 pub const PATH: &str = "habits";
 pub const NAMES: &[&str] = &["colour", "unit"];
-pub const AIM: &[&str] = &["goal", "limit", "to", "by", "every"];
 const DONE: &str = "done";
 
 /// How strong the square is of a day that wasn't met.

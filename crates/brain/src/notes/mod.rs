@@ -46,6 +46,7 @@ const TOGETHER: Duration = Duration::from_millis(30);
 
 /// Who asked, and with which number.
 type Asked = (u64, u64);
+type Times = (Vec<Kept<Reminder>>, Vec<Kept<Place>>);
 
 pub enum Word {
     /// The ids of what is new, or why nothing was changed.
@@ -139,7 +140,7 @@ struct Shelf {
     looked: BTreeSet<See>,
     /// What each was told last.
     told: BTreeMap<See, Seen>,
-    times: Option<(Vec<Kept<Reminder>>, Vec<Kept<Place>>)>,
+    times: Option<Times>,
     today: Date,
     /// Said once everyone has been told what it changed.
     answers: Vec<Word>,
@@ -409,7 +410,7 @@ fn others(book: &Book, days: &RangeInclusive<Date>) -> Result<Vec<Other>, Troubl
         }
     }
     if book.lock.shows(MOODS) {
-        let Moods { moods, felt } = moods_of(book, days.clone())?;
+        let Moods { moods, felt, .. } = moods_of(book, days.clone())?;
         for Kept { is, .. } in felt {
             for name in is.moods {
                 let mood = moods.iter().find(|mood| set::is_same(&mood.is.name, &name));

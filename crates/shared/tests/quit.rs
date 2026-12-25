@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use bombers_shared::{Ask, Chosen, Heard, Home, Mixer, State, Talk, Tell, accept, open};
+use bombers_shared::{Ask, Chosen, Heard, Home, Lock, Mixer, State, Talk, Tell, accept, open};
 
 /// Whoever is still talking hears `Quit` first, and doesn't start it again.
 #[test]
@@ -30,6 +30,7 @@ fn quit_is_heard_even_by_someone_who_was_still_talking() {
                 chosen: Chosen::default(),
                 themes: Vec::new(),
                 mixer: Mixer::default(),
+                lock: Lock::default(),
             };
             line.tells.say(&Tell::State(state)).await.unwrap();
             line.tells.say(&Tell::Quit).await.unwrap();

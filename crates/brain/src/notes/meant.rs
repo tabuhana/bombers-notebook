@@ -123,7 +123,7 @@ fn month(word: &str) -> Option<i8> {
         "december",
     ];
     let is = |month: &&str| word.len() >= 3 && month.starts_with(word);
-    let at = MONTHS.iter().position(|month| is(&month))?;
+    let at = MONTHS.iter().position(is)?;
     i8::try_from(at + 1).ok()
 }
 
@@ -306,6 +306,9 @@ fn one(says: impl Into<String>, piece: Piece) -> Meant {
     }
 }
 
+/// What a line could be, if it is one of these.
+type Tries = fn(&str, &When, &Known, DateTime) -> Option<Meant>;
+
 /// The number at the end, and what is before it.
 fn number_last(words: &[String]) -> Option<(f64, &[String])> {
     let (last, before) = words.split_last()?;
@@ -320,8 +323,7 @@ pub fn meant(line: &str, known: &Known, now: DateTime) -> Vec<Meant> {
     let when = When::read(line, now);
     let mut all = Vec::new();
     // Only those that fit are tried, and the surest comes first.
-    let tries: [fn(&str, &When, &Known, DateTime) -> Option<Meant>; 8] =
-        [reminder, todo, habit, mood, weight, lifted, eaten, paid];
+    let tries: [Tries; 8] = [reminder, todo, habit, mood, weight, lifted, eaten, paid];
     all.extend(
         tries
             .iter()

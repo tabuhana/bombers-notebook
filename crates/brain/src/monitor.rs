@@ -77,7 +77,7 @@ impl Numbers {
     fn look(&mut self) -> Monitor {
         self.refresh();
         let system = &self.system;
-        let cores: Vec<f32> = system.cpus().iter().map(sysinfo::Cpu::cpu_usage).collect();
+        let cores: Vec<f32> = system.cpus().iter().map(sysinfo::Cpu::usage).collect();
         let name = system.cpus().first().map_or("", |core| core.brand()).trim();
         let network = network::bytes();
         let took = self.network_at.elapsed().as_secs_f64();

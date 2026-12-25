@@ -314,7 +314,10 @@ impl Write<'_> {
             }
             Piece::Mood(_) => keep_first_moods(turn, &self.book(turn).all::<Mood>()?)?,
             // There is only one of each.
-            Piece::Currency(_) => remove_all::<Currency>(turn, &self.book(turn).all()?)?,
+            Piece::Currency(new) => {
+                self.can_be_in(turn, new)?;
+                remove_all::<Currency>(turn, &self.book(turn).all()?)?;
+            }
             Piece::FoodGoal(_) => remove_all::<FoodGoal>(turn, &self.book(turn).all()?)?,
             Piece::Account(_)
             | Piece::Paid(_)
@@ -325,6 +328,18 @@ impl Write<'_> {
         }
         let digits = self.book(turn).digits()?;
         each!(piece, one => add(turn, one, digits))
+    }
+
+    // Amounts are kept as they are read, so with fewer digits some would be lost.
+    fn can_be_in(&self, turn: &Turn, new: &Currency) -> Result<(), Trouble> {
+        let book = self.book(turn);
+        let digits = book.digits()?;
+        if money::digits(Some(&new.code.to_uppercase())) < digits
+            && !book.between::<Paid>(book.ever(), digits)?.0.is_empty()
+        {
+            return Err("That currency has fewer digits than what is in the book".into());
+        }
+        Ok(())
     }
 
     /// With the first amount, so that it means the same on another PC.
@@ -405,20 +420,7 @@ impl Write<'_> {
                     is_in
                 })?;
             }
-            Piece::Currency(new) => {
-                // Amounts are kept as they are read, so with fewer digits some would be lost.
-                if money::digits(Some(&new.code.to_uppercase())) < digits {
-                    let paid = self
-                        .book(turn)
-                        .between::<Paid>(Date::MIN..=Date::MAX, digits)?
-                        .0;
-                    if !paid.is_empty() {
-                        return Err(
-                            "That currency has fewer digits than what is in the book".into()
-                        );
-                    }
-                }
-            }
+            Piece::Currency(new) => self.can_be_in(turn, new)?,
             _ => {}
         }
         each!(to, one => change(turn, id, one, digits))

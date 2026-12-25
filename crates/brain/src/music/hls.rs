@@ -207,8 +207,8 @@ fn take(piece: Vec<u8>) -> Option<(Vec<u8>, &'static str)> {
 fn after_id3(piece: &[u8]) -> usize {
     match piece {
         [b'I', b'D', b'3', _, _, _, a, b, c, d, ..] => {
-            let long = [a, b, c, d].iter();
-            10 + long.fold(0, |long, byte| (long << 7) | usize::from(**byte & 0x7f))
+            let long = [a, b, c, d].into_iter();
+            10 + long.fold(0, |long, byte| (long << 7) | usize::from(byte & 0x7f))
         }
         _ => 0,
     }

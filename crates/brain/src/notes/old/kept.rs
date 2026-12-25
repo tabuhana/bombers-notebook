@@ -136,6 +136,13 @@ pub struct App {
 }
 
 impl App {
+    pub fn of(settings: Names) -> Self {
+        Self {
+            settings,
+            ..Self::default()
+        }
+    }
+
     /// Also what is gone. In the order they were in there.
     pub fn all(&self, kind: &str) -> impl Iterator<Item = &Row> {
         self.rows.get(kind).into_iter().flatten()

@@ -53,7 +53,7 @@ impl Games {
                 is_open: self.open.contains(id),
             })
             .collect();
-        all.sort_by(|one, other| other.at.cmp(&one.at));
+        all.sort_by_key(|one| std::cmp::Reverse(one.at));
         all
     }
 }

@@ -99,7 +99,7 @@ mod tests {
         let mut samples = tone(f64::from(high), RATE, 0.5);
         equal.change(&mut samples);
         let end = &samples[samples.len() / 2..];
-        end.iter().fold(0.0, |most, one| most.max(one.abs())) / 0.5
+        end.iter().fold(0.0_f32, |most, one| most.max(one.abs())) / 0.5
     }
 
     #[test]

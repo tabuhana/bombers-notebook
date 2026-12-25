@@ -34,7 +34,7 @@ use super::pages::draw;
 use super::set::Set;
 use super::{habits, money};
 pub use chosen::{Chosen, Here};
-use parts::{Is, Item, Over};
+use parts::{Is, Item};
 
 /// Beside the user's notes, so that it goes wherever they go.
 const LEDGER: &str = "from-old-bombers.json";
@@ -498,7 +498,7 @@ impl Bring {
                     for id in made {
                         turn.delete(id)?;
                     }
-                    return Err(why);
+                    return Err(why.into());
                 }
             }
         }

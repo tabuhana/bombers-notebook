@@ -42,10 +42,11 @@ pub async fn find(words: &str) -> Result<Vec<Track>, Trouble> {
         return Ok(tracks(ask(&client, &[]).await?));
     }
     let kind = words.to_lowercase();
+    let (name, kind, place) = ([("name", words)], [("tag", &*kind)], [("country", words)]);
     let (named, kinds, places) = tokio::join!(
-        ask(&client, &[("name", words)]),
-        ask(&client, &[("tag", &kind)]),
-        ask(&client, &[("country", words)]),
+        ask(&client, &name),
+        ask(&client, &kind),
+        ask(&client, &place),
     );
     if let (Err(why), Err(_), Err(_)) = (&named, &kinds, &places) {
         return Err(why.clone());
