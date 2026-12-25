@@ -409,7 +409,10 @@ pub struct Felt {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Money {
-    /// None until the user has picked one.
+    /// What every amount is in, such as `EUR`: the one below, or what Windows has until there is
+    /// one. None when neither says.
+    pub coin: Option<String>,
+    /// Picked by the user, or kept with the first amount, so that it stays when Windows changes.
     pub currency: Option<Kept<Currency>>,
     /// How many digits come after the point.
     pub digits: u8,
@@ -706,6 +709,17 @@ pub enum Note {
     Say {
         block: String,
         text: String,
+    },
+    /// New ones, such as `tags` with two words. A name is one word, and none is `date`, `icon`
+    /// or `picture`.
+    Details {
+        at: Spot,
+        names: Vec<(String, Vec<String>)>,
+    },
+    /// All that these say now, in place of before. With none left they are gone.
+    SayDetails {
+        block: String,
+        names: Vec<(String, Vec<String>)>,
     },
     /// A block or a page. `from` is the page it leaves.
     Move {

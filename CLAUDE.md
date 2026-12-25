@@ -57,6 +57,7 @@ crates/brain/src/       `bombers.exe`
   open.rs               opening Bombers, and starting the look
   desktop.rs            the icon by the clock, and all talk with Windows' own windows
   startup.rs            starting with Windows
+  region.rs             how Windows writes days, hours, units and money, which counts until the user picks
 crates/brain/tests/     the real program with a real brain, pretend windows and a pretend AI
 ```
 

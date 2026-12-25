@@ -24,9 +24,9 @@ use std::time::{Duration, SystemTime};
 use jiff::Zoned;
 use jiff::civil::Date;
 use shared::parts::{
-    self, Aim, CLOCK, Calendar, Eaten, Event, Exercise, Felt, Food, FoodKind, Goal, Habit, Habits,
-    Kept, Lifted, MOODS, Money, Mood, Moods, OnDay, Other, Paid, Place, Planned, Reminder, Todo,
-    Weight, Workouts,
+    self, Aim, CLOCK, Calendar, Currency, Eaten, Event, Exercise, Felt, Food, FoodKind, Goal,
+    Habit, Habits, Kept, Lifted, MOODS, Money, Mood, Moods, OnDay, Other, Paid, Place, Planned,
+    Reminder, Todo, Weight, Workouts,
 };
 use shared::see::{See, Seen};
 use shared::{Home, Lock};
@@ -64,6 +64,8 @@ enum Order {
     Lock(Lock),
     Write(Asked, Vec<parts::Write>),
     TakeBack(Asked, bool),
+    /// What Windows counts money in.
+    Coin(Option<String>),
     Changed,
 }
 
@@ -79,6 +81,7 @@ impl Notes {
             tell: tell.clone(),
             say,
             lock,
+            coin: None,
             looked: BTreeSet::new(),
             told: BTreeMap::new(),
             times: None,
@@ -95,6 +98,10 @@ impl Notes {
 
     pub fn lock(&self, lock: Lock) {
         let _ = self.0.send(Order::Lock(lock));
+    }
+
+    pub fn coin(&self, coin: Option<String>) {
+        let _ = self.0.send(Order::Coin(coin));
     }
 
     pub fn write(&self, asked: Asked, all: Vec<parts::Write>) {
@@ -128,6 +135,7 @@ struct Shelf {
     tell: Sender<Order>,
     say: UnboundedSender<News>,
     lock: Lock,
+    coin: Option<String>,
     looked: BTreeSet<See>,
     /// What each was told last.
     told: BTreeMap<See, Seen>,
@@ -200,6 +208,7 @@ impl Shelf {
                 self.looked = sees;
             }
             Order::Lock(lock) => self.lock = lock,
+            Order::Coin(coin) => self.coin = coin,
             Order::Changed => {}
             Order::Write(asked, all) => {
                 let wrote = self.write(&all).map_err(|why| why.0);
@@ -238,11 +247,12 @@ impl Shelf {
     }
 
     fn write(&mut self, all: &[parts::Write]) -> Result<Vec<Option<String>>, Trouble> {
-        let (lock, today) = (self.lock.clone(), today());
+        let (lock, today, coin) = (self.lock.clone(), today(), self.coin.clone());
         self.open()?.change(SystemTime::now(), |turn| {
             let mut write = Write {
                 lock: &lock,
                 today,
+                coin: coin.as_deref(),
                 made: Vec::new(),
             };
             for one in all {
@@ -294,6 +304,7 @@ impl Shelf {
                     things: &open.things,
                     lock: &self.lock,
                     today: self.today,
+                    coin: self.coin.as_deref(),
                 };
                 let Ok(times) = book.all().and_then(|one| Ok((one, book.all()?))) else {
                     return;
@@ -315,6 +326,7 @@ impl Shelf {
             things: &open.things,
             lock: &self.lock,
             today: self.today,
+            coin: self.coin.as_deref(),
         };
         Ok(match see {
             See::Calendar { from, to } => Seen::Calendar(calendar_of(&book, &(*from..=*to))?),
@@ -525,8 +537,12 @@ fn money_of(book: &Book, days: &RangeInclusive<Date>) -> Result<Money, Trouble> 
     let accounts = money::balances(accounts, &paid);
     let (budgets, left) = money::budgets(budgets, &paid, book.today);
     paid.retain(|one| days.contains(&one.is.day));
+    let currency: Option<Kept<Currency>> = book.all()?.pop();
+    let picked = currency.as_ref().map(|one| one.is.code.as_str());
+    let coin = picked.or(book.follows()?);
     Ok(Money {
-        currency: book.all()?.pop(),
+        coin: coin.map(Into::into),
+        currency,
         digits,
         accounts,
         paid,

@@ -397,6 +397,7 @@ impl Bring {
             things: turn,
             lock: &lock,
             today,
+            coin: None,
         };
         let digits = book.digits()?;
         let mut there = BTreeSet::new();
@@ -486,6 +487,7 @@ impl Bring {
         let write = Write {
             lock: &self.lock,
             today: self.today,
+            coin: None,
             made: Vec::new(),
         };
         let mut made = Vec::new();

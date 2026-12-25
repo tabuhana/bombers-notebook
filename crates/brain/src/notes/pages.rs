@@ -17,6 +17,8 @@ const LOOK: &[&str] = &["icon", "picture"];
 /// The first line of a drawing. Each line after it is a stroke, so what is added is only what
 /// is new.
 const DRAWING: &str = "bombers drawing 1";
+const EMPTY: &str = "There is nothing in it yet";
+const ONLY_PAGES: &str = "Only pages go at the top of the notebook";
 
 struct Leaf {
     id: Id,
@@ -388,7 +390,7 @@ pub fn change(write: &mut Write, turn: &mut Turn, note: &Note) -> Result<Option<
         Note::Block { at, text } => {
             let at = spot(write, turn, at)?;
             if at.above.is_none() {
-                return Err("Only pages go at the top of the notebook".into());
+                return Err(ONLY_PAGES.into());
             }
             Ok(Some(turn.add(at, &text_of(text)?, None)?))
         }
@@ -399,6 +401,28 @@ pub fn change(write: &mut Write, turn: &mut Turn, note: &Note) -> Result<Option<
                 Some(Is::Piece(Said::Text(_))) => turn.say(id, &text_of(text)?)?,
                 Some(_) => return Err("That isn't a text".into()),
                 None => return Err(super::book::GONE.into()),
+            }
+            Ok(None)
+        }
+        Note::Details { at, names } => {
+            let at = spot(write, turn, at)?;
+            if at.above.is_none() {
+                return Err(ONLY_PAGES.into());
+            }
+            let said = details_of(names)?.ok_or(EMPTY)?;
+            Ok(Some(turn.add(at, &said, None)?))
+        }
+        Note::SayDetails { block, names } => {
+            let id = write.id(turn, block)?;
+            write.may(turn, id)?;
+            match turn.look(id)?.map(|found| found.is) {
+                Some(Is::Piece(said @ Said::Details(_))) if !Set::of(&said).has_only(LOOK) => {}
+                Some(_) => return Err("Those aren't details".into()),
+                None => return Err(super::book::GONE.into()),
+            }
+            match details_of(names)? {
+                Some(said) => turn.say(id, &said)?,
+                None => turn.delete(id)?,
             }
             Ok(None)
         }
@@ -436,9 +460,33 @@ fn name_of(name: &str) -> Result<&str, Trouble> {
 
 fn text_of(text: &str) -> Result<Said, Trouble> {
     if text.trim().is_empty() {
-        return Err("There is nothing in it yet".into());
+        return Err(EMPTY.into());
     }
     Ok(Said::Text(text.into()))
+}
+
+/// None when nothing is left. A name without anything goes, and so does an empty line.
+fn details_of(names: &[(String, Vec<String>)]) -> Result<Option<Said>, Trouble> {
+    let own = |values: &[String]| -> Vec<String> {
+        let values = values.iter().map(|value| value.trim());
+        let values = values.filter(|value| !value.is_empty());
+        values.map(Into::into).collect()
+    };
+    let names = names
+        .iter()
+        .map(|(name, values)| (name.trim(), own(values)));
+    let names: Vec<_> = names.filter(|(_, values)| !values.is_empty()).collect();
+    for (name, _) in &names {
+        let is_letter = |letter: char| letter.is_alphanumeric() || matches!(letter, '-' | '_');
+        let is_word = name.starts_with(char::is_alphabetic) && name.chars().all(is_letter);
+        let is_taken = |taken: &&str| name.eq_ignore_ascii_case(taken);
+        if !is_word || LOOK.iter().chain(&["date"]).any(is_taken) {
+            return Err("A detail needs a name of one word, and not date, icon or picture".into());
+        }
+    }
+    let names = names.into_iter().map(|(name, all)| (name.into(), all));
+    let names: Vec<_> = names.collect();
+    Ok((!names.is_empty()).then_some(Said::Details(names)))
 }
 
 fn spot(write: &Write, turn: &Turn, at: &parts::Spot) -> Result<Spot, Trouble> {

@@ -151,6 +151,9 @@ pub struct Look {
     pub can: BTreeMap<String, Vec<Choice>>,
 }
 
+/// What a setting is while it is as Windows has it.
+pub const WINDOWS: &str = "windows";
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Chosen {
     /// Every setting, by its id in the list.
@@ -166,11 +169,24 @@ pub struct Chosen {
     /// list stays in it, for when it is back.
     #[serde(default)]
     pub bar: Vec<Do>,
+    /// What Windows has for each setting that is `windows` until the user picks something else,
+    /// by its id. It changes as soon as it does there.
+    #[serde(default)]
+    pub windows: BTreeMap<String, String>,
     /// What couldn't be read, in plain words.
     pub troubles: Vec<String>,
 }
 
 impl Chosen {
+    /// What a setting comes down to: when it is as Windows has it, that.
+    pub fn is(&self, id: &str) -> Option<&str> {
+        match self.values.get(id)? {
+            Value::Word(word) if word == WINDOWS => Some(self.windows.get(id)?),
+            Value::Word(word) => Some(word),
+            Value::Number(_) => None,
+        }
+    }
+
     pub fn word(&self, id: &str) -> Option<&str> {
         match self.values.get(id)? {
             Value::Word(word) => Some(word),

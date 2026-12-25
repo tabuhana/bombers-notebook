@@ -83,6 +83,7 @@ impl Pc {
             things: &things,
             lock: &Lock::default(),
             today: TODAY,
+            coin: None,
         };
         look(&book).unwrap()
     }
@@ -266,6 +267,7 @@ fn what_is_here_already_isnt_written_over() {
             let write = Write {
                 lock: &lock,
                 today,
+                coin: None,
                 made: Vec::new(),
             };
             write.brings(turn, &Piece::Mood(mine.clone()), &Set::default())
@@ -477,6 +479,7 @@ fn money_is_the_same_to_the_coin_and_moving_it_is_one_line() {
         let mut write = Write {
             lock: &lock,
             today,
+            coin: None,
             made: Vec::new(),
         };
         let day = date(2026, 6, 30);

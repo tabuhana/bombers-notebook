@@ -206,6 +206,62 @@ fn a_link_follows_its_page_and_what_is_locked_is_nowhere() {
 }
 
 #[test]
+fn a_pages_details_are_changed_there_and_gone_when_empty() {
+    let pc = Pc::new();
+    let mut window = pc.window();
+    let at = |page: Option<&str>| Spot {
+        page: page.map(Into::into),
+        order: Order::Last,
+    };
+    let says = |all: &[(&str, &[&str])]| -> Vec<(String, Vec<String>)> {
+        let own = |values: &[&str]| values.iter().map(|value| (*value).into()).collect();
+        all.iter()
+            .map(|(name, values)| ((*name).into(), own(values)))
+            .collect()
+    };
+    let page = Write::Note(Note::NewPage {
+        at: at(None),
+        name: "Trip".into(),
+    });
+    let details = |names| {
+        Write::Note(Note::Details {
+            at: at(Some("#0")),
+            names,
+        })
+    };
+    let tags = says(&[("Tags", &["sea", " ", "summer"]), ("Where", &[""])]);
+    let made = write(&mut window, vec![page.clone(), details(tags)]).unwrap();
+    let (page_id, block) = (made[0].clone().unwrap(), made[1].clone().unwrap());
+    let id = page_id.clone();
+    window.say(|_| Ask::Sees(vec![See::Page { id }]));
+    let shows = |window: &mut Tool, wanted: &[BlockIs]| {
+        until(window, |seen| match seen {
+            Seen::Page(Some(page)) => {
+                let blocks = page.blocks.iter().map(|block| &block.is);
+                blocks.eq(wanted).then_some(())
+            }
+            _ => None,
+        });
+    };
+    let two = BlockIs::Details(says(&[("Tags", &["sea", "summer"])]));
+    shows(&mut window, &[two]);
+    let change = |names| {
+        let block = block.clone();
+        vec![Write::Note(Note::SayDetails { block, names })]
+    };
+    let now = says(&[("Starts", &["10:00"]), ("Where", &["Bergen"])]);
+    write(&mut window, change(now.clone())).unwrap();
+    shows(&mut window, &[BlockIs::Details(now)]);
+    for wrong in ["two words", "date", "Icon", "", "1st"] {
+        let why = write(&mut window, change(says(&[(wrong, &["x"])]))).unwrap_err();
+        assert!(why.contains("one word"), "{wrong}: {why}");
+    }
+    assert!(write(&mut window, vec![page, details(Vec::new())]).is_err());
+    write(&mut window, change(says(&[("Where", &[" "])]))).unwrap();
+    shows(&mut window, &[]);
+}
+
+#[test]
 fn a_stroke_is_taken_away_and_what_was_drawn_after_it_stays() {
     let pc = Pc::new();
     let mut window = pc.window();

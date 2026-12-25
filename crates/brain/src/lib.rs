@@ -23,6 +23,7 @@ mod outlines;
 mod pin;
 mod play_key;
 mod played;
+mod region;
 mod room;
 mod settings;
 mod showing;

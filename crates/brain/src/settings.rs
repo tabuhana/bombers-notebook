@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use shared::{Chosen, Do, Key, Theme, Value, typed};
+use shared::{Chosen, Do, Key, Theme, Value, WINDOWS, typed};
 use toml::{Table, Value as Saved};
 
 use crate::clock::Lengths;
@@ -56,7 +56,7 @@ pub const BELL: &str = "bell";
 pub const FOCUS: &str = "focus-length";
 pub const BREAK: &str = "break-length";
 pub const LONG_BREAK: &str = "long-break-length";
-/// Whether it starts with Windows.
+/// How they are written. Each is as Windows has it until the user picks one.
 pub const DEGREES: &str = "degrees";
 pub const CELSIUS: &str = "celsius";
 pub const FAHRENHEIT: &str = "fahrenheit";
@@ -66,6 +66,17 @@ pub const MILES: &str = "miles";
 pub const HOURS: &str = "hours";
 pub const ALL_DAY: &str = "24";
 pub const TWELVE: &str = "12";
+/// The day it starts on.
+pub const WEEK: &str = "week";
+pub const MONDAY: &str = "monday";
+pub const SUNDAY: &str = "sunday";
+pub const SATURDAY: &str = "saturday";
+pub const DATES: &str = "dates";
+pub const DAY_FIRST: &str = "day-first";
+pub const MONTH_FIRST: &str = "month-first";
+pub const YEAR_FIRST: &str = "year-first";
+const AS_WINDOWS: (&str, &str, &str) = (WINDOWS, "As Windows has it", "same usual default");
+/// Whether it starts with Windows.
 pub const STARTUP: &str = "startup";
 pub const ON: &str = "on";
 const OFF: &str = "off";
@@ -296,30 +307,57 @@ pub const ALL: &[Setting] = &[
         name: "Hours",
         words: "time clock am pm 12 24 format",
         kind: Kind::One(&[
+            AS_WINDOWS,
             (ALL_DAY, "24 hours", "military"),
             (TWELVE, "12 hours", "am pm"),
         ]),
-        starts: Starts::Word(ALL_DAY),
+        starts: Starts::Word(WINDOWS),
+    },
+    Setting {
+        id: DATES,
+        name: "Dates",
+        words: "day month year order format",
+        kind: Kind::One(&[
+            AS_WINDOWS,
+            (DAY_FIRST, "Day first", "31 12 european"),
+            (MONTH_FIRST, "Month first", "12 31 american"),
+            (YEAR_FIRST, "Year first", "2026 12 31 iso"),
+        ]),
+        starts: Starts::Word(WINDOWS),
+    },
+    Setting {
+        id: WEEK,
+        name: "Week starts on",
+        words: "first day calendar",
+        kind: Kind::One(&[
+            AS_WINDOWS,
+            (MONDAY, "Monday", ""),
+            (SUNDAY, "Sunday", ""),
+            (SATURDAY, "Saturday", ""),
+        ]),
+        starts: Starts::Word(WINDOWS),
     },
     Setting {
         id: DEGREES,
         name: "Degrees",
         words: "temperature weather units",
         kind: Kind::One(&[
+            AS_WINDOWS,
             (CELSIUS, "Celsius", "metric c"),
             (FAHRENHEIT, "Fahrenheit", "american f"),
         ]),
-        starts: Starts::Word(CELSIUS),
+        starts: Starts::Word(WINDOWS),
     },
     Setting {
         id: DISTANCE,
         name: "Distance",
         words: "wind speed weather units",
         kind: Kind::One(&[
+            AS_WINDOWS,
             (KILOMETRES, "Kilometres", "metric km"),
             (MILES, "Miles", "american mph"),
         ]),
-        starts: Starts::Word(KILOMETRES),
+        starts: Starts::Word(WINDOWS),
     },
     Setting {
         id: BACKGROUND,
@@ -538,6 +576,8 @@ impl Settings {
             keys,
             first_keys: keys::first(),
             bar: self.bar(),
+            // The room has it.
+            windows: BTreeMap::new(),
             troubles,
         }
     }

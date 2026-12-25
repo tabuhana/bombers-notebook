@@ -66,6 +66,8 @@ pub struct Book<'a> {
     pub things: &'a Things,
     pub lock: &'a Lock,
     pub today: Date,
+    /// What Windows counts money in.
+    pub coin: Option<&'a str>,
 }
 
 impl Book<'_> {
@@ -100,7 +102,15 @@ impl Book<'_> {
         // The digits are what this is about, so they can't be needed for it.
         let currency = self.all_with::<Currency>(2)?.0;
         let code = currency.first().map(|currency| currency.is.code.as_str());
-        Ok(money::digits(code))
+        Ok(money::digits(code.or(self.follows()?)))
+    }
+
+    /// What Windows has, for a book that doesn't say. Amounts that are there without one were
+    /// written with two digits, and never become something else.
+    pub fn follows(&self) -> Result<Option<&str>, Trouble> {
+        let coin = self.coin.filter(|coin| money::is_currency(coin));
+        let is_new = self.things.section_id(Currency::PATH)?.is_none();
+        Ok(coin.filter(|coin| is_new || money::digits(Some(coin)) == money::digits(None)))
     }
 
     /// All there are, in their order, for a list that has no days.
@@ -191,6 +201,7 @@ impl Book<'_> {
 pub struct Write<'a> {
     pub lock: &'a Lock,
     pub today: Date,
+    pub coin: Option<&'a str>,
     /// What each change before this one made.
     pub made: Vec<Option<Id>>,
 }
@@ -229,6 +240,7 @@ impl Write<'_> {
             things: turn,
             lock: self.lock,
             today: self.today,
+            coin: self.coin,
         }
     }
 
@@ -304,10 +316,27 @@ impl Write<'_> {
             // There is only one of each.
             Piece::Currency(_) => remove_all::<Currency>(turn, &self.book(turn).all()?)?,
             Piece::FoodGoal(_) => remove_all::<FoodGoal>(turn, &self.book(turn).all()?)?,
+            Piece::Account(_)
+            | Piece::Paid(_)
+            | Piece::Budget(_)
+            | Piece::Goal(_)
+            | Piece::Bill(_) => self.keep_currency(turn)?,
             _ => {}
         }
         let digits = self.book(turn).digits()?;
         each!(piece, one => add(turn, one, digits))
+    }
+
+    /// With the first amount, so that it means the same on another PC.
+    fn keep_currency(&self, turn: &mut Turn) -> Result<(), Trouble> {
+        let book = self.book(turn);
+        if !book.all::<Currency>()?.is_empty() {
+            return Ok(());
+        }
+        let Some(code) = book.follows()?.map(Into::into) else {
+            return Ok(());
+        };
+        add(turn, &Currency { code }, 2).map(drop)
     }
 
     /// As it was somewhere else, with the names that have no place in the part. It is read again
@@ -704,5 +733,63 @@ fn is_right(piece: &Piece) -> Result<(), Trouble> {
             Err("There is no such place for a clock".into())
         }
         Piece::Place(place) => is_named(&place.name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paid(turn: &mut Turn, coin: Option<&str>, amount: i64) -> Result<(), Trouble> {
+        let mut write = Write {
+            lock: &Lock::default(),
+            today: Date::constant(2026, 7, 1),
+            coin,
+            made: Vec::new(),
+        };
+        let paid = Paid {
+            day: write.today,
+            account: "Bank".into(),
+            amount,
+            what_for: None,
+            note: None,
+            to: None,
+        };
+        write.does(turn, &parts::Write::New(Piece::Paid(paid)))?;
+        Ok(())
+    }
+
+    fn book(coin: &[Option<&str>]) -> (Vec<String>, Vec<i64>) {
+        let folder = tempfile::tempdir().unwrap();
+        let mut things = Things::open(&folder.path().join("termina.db")).unwrap();
+        for coin in coin {
+            let paid = things.change(SystemTime::now(), |turn| paid(turn, *coin, 1250));
+            paid.unwrap_or_else(|why: Trouble| panic!("{}", why.0));
+        }
+        let book = Book {
+            things: &things,
+            lock: &Lock::default(),
+            today: Date::constant(2026, 7, 1),
+            coin: *coin.last().unwrap(),
+        };
+        let codes = book.all::<Currency>().unwrap().into_iter();
+        let digits = book.digits().unwrap();
+        let (paid, unread) = book.between::<Paid>(book.ever(), digits).unwrap();
+        assert_eq!(unread, 0);
+        let paid = paid.into_iter().map(|one| one.is.amount).collect();
+        (codes.map(|one| one.is.code).collect(), paid)
+    }
+
+    #[test]
+    fn money_is_in_what_windows_had_with_the_first_amount_and_stays_so() {
+        let both = vec![1250, 1250];
+        // Yen have no digits after the point, and euros two.
+        let (codes, paid) = book(&[Some("JPY"), Some("EUR")]);
+        assert_eq!((codes, &paid), (vec!["JPY".to_owned()], &both));
+        // Amounts from before anything said what they are in stay the same too.
+        let (codes, paid) = book(&[None, Some("JPY")]);
+        assert_eq!((codes, &paid), (vec![], &both));
+        let (codes, paid) = book(&[None, Some("USD")]);
+        assert_eq!((codes, &paid), (vec!["USD".to_owned()], &both));
     }
 }

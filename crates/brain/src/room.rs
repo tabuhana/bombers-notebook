@@ -29,6 +29,7 @@ use crate::music::{MUSIC, Player, Word};
 use crate::notes;
 use crate::play_key::Playing;
 use crate::played::Games;
+use crate::region::Region;
 use crate::settings::{self, Kind, Settings};
 use crate::showing::Showing;
 use crate::startup::Startup;
@@ -57,6 +58,8 @@ pub enum News {
     Themes,
     /// Some were plugged in or out.
     Speakers,
+    /// How it writes days, hours, units and money has changed.
+    Windows(Region),
     /// By the keyboard.
     Press(Press),
     /// By the icon.
@@ -99,6 +102,7 @@ pub struct Room {
     themes_changed: bool,
     speakers_changed: bool,
     startup: Option<Startup>,
+    region: Region,
     /// Started, and not here yet.
     window: Option<Child>,
     /// What nobody is there to hear.
@@ -170,11 +174,13 @@ impl Room {
             themes_changed: false,
             speakers_changed: false,
             startup: Startup::of(home)?,
+            region: Region::of(home),
             window: None,
             notice: None,
             is_quitting: false,
         };
         room.meet_windows();
+        room.showing.notes().coin(room.region.coin.clone());
         room.known_lock = room.lock.shown();
         room.mixer = room.mix();
         Ok(room)
@@ -400,6 +406,7 @@ impl Room {
             News::Apps(apps::Word::Opened((id, n), trouble)) => self.done.push((id, n, trouble)),
             News::Themes => self.themes_changed = true,
             News::Speakers => self.speakers_changed = true,
+            News::Windows(region) => self.follow(region),
             News::Press(press) => {
                 let press = self.sounds.press(press);
                 self.pass_press(press);
@@ -1007,7 +1014,20 @@ impl Room {
     }
 
     fn chosen(&self) -> Chosen {
-        self.settings.chosen(&self.themes, &self.theme_troubles)
+        Chosen {
+            windows: self.region.chosen.clone(),
+            ..self.settings.chosen(&self.themes, &self.theme_troubles)
+        }
+    }
+
+    fn follow(&mut self, region: Region) {
+        if region == self.region {
+            return;
+        }
+        self.showing.notes().coin(region.coin.clone());
+        self.region = region;
+        let chosen = self.chosen();
+        self.tell_all(|_| Tell::Chosen(chosen.clone()));
     }
 
     // Whoever can't be told is about to leave.
@@ -1048,6 +1068,7 @@ fn hide(sound: &mut Sound) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::WINDOWS;
     use tokio::sync::mpsc::unbounded_channel;
 
     fn open(folder: &Path) -> Room {
@@ -1103,6 +1124,30 @@ mod tests {
             })
             .collect();
         assert_eq!(told, [what]);
+    }
+
+    #[tokio::test]
+    async fn what_isnt_picked_follows_windows_and_what_is_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut room = open(folder.path());
+        let is = |room: &Room, id: &str| room.chosen().is(id).map(ToOwned::to_owned);
+        assert_eq!(is(&room, settings::WEEK).as_deref(), Some(settings::MONDAY));
+        let what = Do::new(settings::DATES).with(settings::YEAR_FIRST);
+        room.choose(&what);
+        let mut region = room.region.clone();
+        for (id, to) in [
+            (settings::WEEK, settings::SUNDAY),
+            (settings::DATES, settings::MONTH_FIRST),
+        ] {
+            region.chosen.insert(id.into(), to.into());
+        }
+        room.hear(News::Windows(region));
+        assert_eq!(is(&room, settings::WEEK).as_deref(), Some(settings::SUNDAY));
+        let dates = is(&room, settings::DATES);
+        assert_eq!(dates.as_deref(), Some(settings::YEAR_FIRST));
+        room.choose(&Do::new(settings::DATES).with(WINDOWS));
+        let dates = is(&room, settings::DATES);
+        assert_eq!(dates.as_deref(), Some(settings::MONTH_FIRST));
     }
 
     #[tokio::test]

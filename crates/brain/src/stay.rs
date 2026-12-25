@@ -17,7 +17,7 @@ use tokio::time::{Instant, sleep, sleep_until, timeout};
 use crate::asker::Asker;
 use crate::desktop::{Desktop, desktop};
 use crate::room::{News, Room};
-use crate::speakers;
+use crate::{region, speakers};
 
 const ALONE: Duration = Duration::from_secs(10);
 const LAST_WORDS: Duration = Duration::from_secs(1);
@@ -73,6 +73,7 @@ async fn on(
     let _watch = watch(room.themes_folder(), say.clone());
     // Without it new speakers show the next time Bombers is started.
     let _speakers = speakers::watch(say.clone());
+    region::watch(home, say.clone());
     let mut talks = JoinSet::new();
     let mut next = 0;
     let (mut alone, mut quits) = (None, None);
