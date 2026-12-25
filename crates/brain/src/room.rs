@@ -629,6 +629,10 @@ impl Room {
         if self.isnt_theirs(id, &what.id) {
             return Some(Some(ONLY_THE_USER.into()));
         }
+        let app = what.with.as_deref().filter(|_| what.id == START);
+        if app.is_some_and(|app| !self.lock.shown().shows(app)) {
+            return Some(Some(LOCKED.into()));
+        }
         match thing.by {
             By::Look => self.pass_on(id, n, what),
             By::Bombers if what.id == QUIT => {
@@ -651,11 +655,7 @@ impl Room {
                     .err(),
             ),
             By::Bombers if what.id == START => {
-                let app = what.with.as_deref().unwrap_or_default();
-                if !self.lock.shown().shows(app) {
-                    return Some(Some(LOCKED.into()));
-                }
-                self.apps.open((id, n), app);
+                self.apps.open((id, n), app.unwrap_or_default());
                 None
             }
             By::Bombers if [FOCUS, TIMER].contains(&what.id.as_str()) => {
@@ -1073,6 +1073,36 @@ mod tests {
         };
         room.hear(News::Said(2, hello));
         assert!(matches!(hears.try_recv(), Ok(Tell::State(_))));
+    }
+
+    #[tokio::test]
+    async fn an_added_app_opens_in_the_window_that_has_a_place_for_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut room = open(folder.path());
+        room.apps.all = vec![Choice::new("a-board", "Board", "")];
+        let (one, _heard) = unbounded_channel();
+        let (window, mut hears) = unbounded_channel();
+        room.hear(News::Came(1, one, None));
+        room.hear(News::Came(2, window, None));
+        let mut look = Look::default();
+        look.can.insert(START.into(), Vec::new());
+        let hello = Ask::Hello {
+            speaks: SPEAKS,
+            look: Some(look),
+            opens: None,
+        };
+        room.hear(News::Said(2, hello));
+        let what = Do::new(START).with("a-board");
+        let asked = what.clone();
+        room.hear(News::Said(1, Ask::Do { n: 1, what: asked }));
+        let told = std::iter::from_fn(|| hears.try_recv().ok());
+        let told: Vec<_> = told
+            .filter_map(|tell| match tell {
+                Tell::Do { what, .. } => Some(what),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(told, [what]);
     }
 
     #[tokio::test]

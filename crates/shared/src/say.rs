@@ -144,7 +144,8 @@ pub struct State {
     pub lock: Lock,
 }
 
-/// What a look can do of the list, with what it has to choose from.
+/// What a look can do of the list, with what it has to choose from. With `start` in it, the added
+/// apps open in the look, and what there is to choose stays Bombers' own.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     pub can: BTreeMap<String, Vec<Choice>>,

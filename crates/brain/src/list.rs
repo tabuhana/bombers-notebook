@@ -202,7 +202,11 @@ pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
             id: START.into(),
             name: "Start".into(),
             words: "open added app link github program".into(),
-            by: By::Bombers,
+            // A look can have a place for them. Without one they open in Link's own window.
+            by: match look.is_some_and(|look| look.can.contains_key(START)) {
+                true => By::Look,
+                false => By::Bombers,
+            },
             sort: Sort::Added,
             takes: Takes::One(here.apps.to_vec()),
             of: Vec::new(),

@@ -142,8 +142,8 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   `unread`, and never guessed.
 - What a write changed is shown before its `Done`. So whoever types keeps what they have until nothing they sent is
   waited for any more, and then takes what was shown last.
-- Bombers runs Link's program, `bottle.exe` beside it, and doesn't use its code. `start` answers once the app's window
-  is there. Names of apps are strangers' words: plain text, never longer or odder than they look.
+- Bombers runs Link's program, `bottle.exe` beside it, and doesn't use its code. `start` is passed on to a look that
+  says it can do it. Without one it opens in Link's own window, and answers once that is there. Names of apps are strangers' words: plain text, never longer or odder than they look.
 - What the Bombers from before kept comes over in `notes/old`, before any part opens. That Bombers is still used, so
   its folder is only ever read: the records are copied first and the copy is opened. A test never sees the user's own,
   only an `old` folder in its `BOMBERS_HOME`.
