@@ -40,6 +40,7 @@ pub struct Clock {
 #[serde(default)]
 struct Known {
     timers: Vec<Timer>,
+    rang: Option<Timer>,
     focus: Option<Focus>,
     /// Every reminder up to then has rung.
     rung: Timestamp,
@@ -50,6 +51,7 @@ impl Default for Known {
     fn default() -> Self {
         Self {
             timers: Vec::new(),
+            rang: None,
             focus: None,
             rung: Timestamp::now(),
             count: 0,
@@ -120,6 +122,7 @@ impl Clock {
     pub fn seen(&self) -> Seen {
         Seen {
             timers: self.kept.timers.clone(),
+            rang: self.kept.rang.clone(),
             focus: self.kept.focus.clone(),
             reminders: self.reminders.clone().unwrap_or_default(),
             places: self.places.clone(),
@@ -151,6 +154,7 @@ impl Clock {
             at,
         };
         let mut due = Vec::new();
+        let mut rang: Option<(Timestamp, Timer)> = None;
         self.kept.timers.retain(|timer| {
             let Some(end) = end(timer.runs).filter(|end| *end <= now) else {
                 return true;
@@ -161,8 +165,14 @@ impl Clock {
                 &timer.name
             };
             due.push(notice(format!("{name} is done"), end));
+            if rang.as_ref().is_none_or(|(last, _)| *last <= end) {
+                rang = Some((end, timer.clone()));
+            }
             false
         });
+        if let Some((_, timer)) = rang {
+            self.kept.rang = Some(timer);
+        }
         let ended = self.kept.focus.as_ref().and_then(|focus| end(focus.runs));
         if let Some(end) = ended.filter(|end| *end <= now) {
             due.push(notice(self.next_stretch(now), end));
@@ -211,6 +221,7 @@ impl Clock {
                     return Some("A timer is a second to a week long".into());
                 }
                 self.kept.count += 1;
+                self.kept.rang = None;
                 self.kept.timers.push(Timer {
                     id: self.kept.count.to_string(),
                     name: name.trim().into(),
@@ -227,7 +238,8 @@ impl Clock {
                 None => return Some(GONE.into()),
             },
             Timing::Stop { id } => {
-                if self.timer(&id).is_none() {
+                let rang = self.kept.rang.take_if(|timer| timer.id == id);
+                if rang.is_none() && self.timer(&id).is_none() {
                     return Some(GONE.into());
                 }
                 self.kept.timers.retain(|timer| timer.id != id);
@@ -347,7 +359,27 @@ mod tests {
         assert_eq!((due.len(), due[0].text.as_str()), (1, "Tea is done"));
         assert_eq!(due[0].at, after(now, 1020));
         assert!(clock.due(after(now, 6000)).is_empty());
+        // Whoever looks later still sees that it came, until it is put away.
+        let rang = clock.seen().rang.unwrap();
+        assert_eq!((rang.long, rang.runs), (180, Runs::Until(after(now, 1020))));
+        assert_eq!(clock.does(Timing::Stop { id: "1".into() }, now), None);
+        assert!(clock.seen().rang.is_none());
         assert!(clock.does(Timing::Stop { id: "1".into() }, now).is_some());
+    }
+
+    #[test]
+    fn of_two_that_rang_the_later_one_is_there_until_another_is_started() {
+        let (mut clock, _folder, now) = clock();
+        let timer = |name: &str, seconds| Timing::Timer {
+            name: name.into(),
+            seconds,
+        };
+        clock.does(timer("Cake", 90), now);
+        clock.does(timer("Tea", 60), now);
+        assert_eq!(clock.due(after(now, 100)).len(), 2);
+        assert_eq!(clock.seen().rang.unwrap().name, "Cake");
+        clock.does(timer("Eggs", 60), now);
+        assert!(clock.seen().rang.is_none());
     }
 
     #[test]

@@ -34,7 +34,7 @@ crates/brain/src/       `bombers.exe`
   speakers.rs           which speakers this PC has
   play_key.rs           the play key, and what Windows shows of what is playing
   showing.rs            what is on everyone's screen, kept up only while somebody looks
-  weather.rs            the forecast, and finding a town
+  weather.rs            the forecast, and finding a town. moon.rs: how full the moon is, and when it is up
   music/                the player. mod.rs: the list and what comes next; song.rs: one song on its own thread;
                         source.rs, aac.rs, net.rs, hls.rs, ts.rs, titles.rs: files and stations, read; resample.rs,
                         stretch.rs, equal.rs: how it sounds; pipe.rs, out.rs: to the speakers; spectrum.rs;
@@ -79,6 +79,9 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   says what it can do and what it has to open. Its own things it does itself, straight away, with the
   same function that `Do` reaches from elsewhere, such as an AI later.
 - What is asked elsewhere of a look goes to the one last used.
+- Whatever opens something, such as a picture on Home, holds a line of the list: `open weather`, `start a-board`,
+  `play chess`, `page <id>`, `web https://example.com`. So a key and the bar can have it too, and it is checked in one
+  place. `shared::address` lets nothing through but the web, and only the user's own window opens one.
 - A key belongs to a line, as it could be typed in the menu: `theme`, `open weather`, `theme nord`. A line that isn't
   finished, like `theme`, opens the menu there.
 - A taken key is only given away `from` what the user agreed to. What loses its key has the one it came with, if
@@ -124,7 +127,7 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - A look says all that it shows (`Ask::Sees`), and gets each of those whole (`Tell::Seen`), at once and whenever it
   changes. What nobody looks at isn't read. A locked section answers `Seen::Locked`, and nothing more.
 - The forecast is Open-Meteo's, which asks to be named beside it. It hears nothing but the town the user picked, and
-  is asked again after half an hour, only while the weather is on a screen. No town is ever guessed.
+  is asked again after half an hour, only while the weather is on a screen. No town is ever guessed. The moon is worked out here, in `moon.rs`.
 - Bombers plays the music itself, so it goes on with the window closed, unless `background` is off. The list, the place
   in it and the stations that are kept are in `music.json`, and pictures out of songs in `covers`.
 - Only the user's own Bombers is ever heard. With a folder from `BOMBERS_HOME` it all runs, as long as it would, silently.

@@ -16,6 +16,7 @@ mod list;
 mod lock;
 mod mixer;
 mod monitor;
+mod moon;
 mod music;
 mod network;
 mod notes;

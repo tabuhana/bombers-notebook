@@ -11,7 +11,7 @@ use shared::parts::{CLOCK, NOTEBOOK, Notice, Timing, Write};
 use shared::see::{See, Seen};
 use shared::{
     Ask, By, Choice, Chosen, Do, EVERYTHING, GAMES, Home, Key, Locking, Look, Mixer, NewAi, OPEN,
-    Press, Question, SAME, SPEAKS, Secret, Sound, State, Tell, Theme, Thing, VERSION, Wrong,
+    Press, Question, SAME, SPEAKS, Secret, Sound, State, Tell, Theme, Thing, VERSION, WEB, Wrong,
 };
 use tokio::process::Child;
 use tokio::sync::mpsc::UnboundedSender;
@@ -137,7 +137,7 @@ const WHILE_LOCKED: &[&str] = &[
     settings::MUTE,
     settings::SPEAKERS,
 ];
-const ONLY_THE_USER: &str = "Only you can change that, in Bombers' own window";
+const ONLY_THE_USER: &str = "Only you can do that, in Bombers' own window";
 
 impl Room {
     pub fn open(home: &Home, say: UnboundedSender<News>) -> Result<Self> {
@@ -796,7 +796,8 @@ impl Room {
 
     fn isnt_theirs(&self, id: u64, what: &str) -> bool {
         let asker = self.who.get(&id).and_then(|who| who.asker);
-        let is_the_users = settings::is_the_users(what) || what == DISCONNECT;
+        // An address can say something to whoever has it, so no program sends one.
+        let is_the_users = settings::is_the_users(what) || [DISCONNECT, WEB].contains(&what);
         is_the_users && asker != Some(Asker::Window)
     }
 
@@ -1077,6 +1078,8 @@ fn hide(sound: &mut Sound) {
 
 #[cfg(test)]
 mod tests {
+    use shared::PAGE;
+
     use super::*;
     use shared::WINDOWS;
     use tokio::sync::mpsc::unbounded_channel;
@@ -1134,6 +1137,46 @@ mod tests {
             })
             .collect();
         assert_eq!(told, [what]);
+    }
+
+    #[tokio::test]
+    async fn a_program_opens_a_page_in_the_window_but_no_address() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut room = open(folder.path());
+        let (one, mut answers) = unbounded_channel();
+        let (window, mut hears) = unbounded_channel();
+        room.hear(News::Came(1, one, None));
+        room.hear(News::Came(2, window, None));
+        let mut look = Look::default();
+        for id in [PAGE, WEB] {
+            look.can.insert(id.into(), Vec::new());
+        }
+        let hello = Ask::Hello {
+            speaks: SPEAKS,
+            look: Some(look),
+            opens: None,
+        };
+        room.hear(News::Said(2, hello));
+        let page = Do::new(PAGE).with("1a2b");
+        for (n, what) in [(1, page.clone()), (2, Do::new(WEB).with("example.com"))] {
+            room.hear(News::Said(1, Ask::Do { n, what }));
+        }
+        room.settle();
+        let told = std::iter::from_fn(|| hears.try_recv().ok());
+        let told: Vec<_> = told
+            .filter_map(|tell| match tell {
+                Tell::Do { what, .. } => Some(what),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(told, [page]);
+        let mut answers = std::iter::from_fn(|| answers.try_recv().ok());
+        let no = Some(ONLY_THE_USER.to_owned());
+        assert!(answers.any(|tell| tell
+            == Tell::Done {
+                n: 2,
+                trouble: no.clone()
+            }));
     }
 
     #[tokio::test]

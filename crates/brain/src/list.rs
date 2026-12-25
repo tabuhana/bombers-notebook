@@ -1,6 +1,6 @@
 //! The one list of everything Bombers can do.
 
-use shared::{By, Choice, Look, OPEN, Sort, Takes, Theme, Thing};
+use shared::{By, Choice, Look, OPEN, PAGE, Sort, Takes, Theme, Thing, WEB};
 
 use crate::settings::{self, Ai, Kind, Setting};
 
@@ -35,64 +35,99 @@ const PARTS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// What a look does, not the brain. The last says whether it has something to choose from.
-const LOOKS: &[(&str, &str, &str, bool)] = &[
-    ("home", "Home", "desktop board start", false),
-    (OPEN, "Open", "app show part start", true),
-    (PLAY, "Play", "game start", true),
+#[derive(Clone, Copy)]
+enum Asks {
+    Nothing,
+    Which,
+    Page,
+    Address,
+}
+
+/// What a look does, not the brain. The last is what it has to be told.
+const LOOKS: &[(&str, &str, &str, Asks)] = &[
+    ("home", "Home", "desktop board start", Asks::Nothing),
+    (OPEN, "Open", "app show part start", Asks::Which),
+    (PLAY, "Play", "game start", Asks::Which),
+    (PAGE, "Page", "notebook note open", Asks::Page),
+    (
+        WEB,
+        "Web address",
+        "website link internet browser url open",
+        Asks::Address,
+    ),
     (
         "game",
         "Games",
         "menu list back to leave enter playing",
-        false,
+        Asks::Nothing,
     ),
-    ("apps", "Apps", "programs parts games search open", false),
-    ("panes", "Panes", "windows open apps", false),
-    ("close", "Close", "pane quit leave", false),
-    ("split", "Split", "pane beside half new", false),
-    ("expand", "Expand", "pane full big fill shrink", false),
-    ("arrange", "Arrange", "home move edit done", false),
-    ("widgets", "Widgets", "home add board", false),
-    ("pictures", "Pictures", "home add photos images", false),
-    ("wallpaper", "Wallpaper", "home background picture", false),
+    (
+        "apps",
+        "Apps",
+        "programs parts games search open",
+        Asks::Nothing,
+    ),
+    ("panes", "Panes", "windows open apps", Asks::Nothing),
+    ("close", "Close", "pane quit leave", Asks::Nothing),
+    ("split", "Split", "pane beside half new", Asks::Nothing),
+    (
+        "expand",
+        "Expand",
+        "pane full big fill shrink",
+        Asks::Nothing,
+    ),
+    ("arrange", "Arrange", "home move edit done", Asks::Nothing),
+    ("widgets", "Widgets", "home add board", Asks::Nothing),
+    (
+        "pictures",
+        "Pictures",
+        "home add photos images",
+        Asks::Nothing,
+    ),
+    (
+        "wallpaper",
+        "Wallpaper",
+        "home background picture",
+        Asks::Nothing,
+    ),
     (
         "bottom-bar",
         "Bottom bar",
         "show hide dock row apps music",
-        false,
+        Asks::Nothing,
     ),
     (
         "keys",
         "Keys",
         "shortcuts binds hotkeys keyboard change help",
-        false,
+        Asks::Nothing,
     ),
     (
         "screensaver",
         "Screensaver",
         "ascii art relax idle watch",
-        false,
+        Asks::Nothing,
     ),
     (
         LOCKS,
         "What is locked",
         "pin password private hide sections notebook moods change",
-        false,
+        Asks::Nothing,
     ),
-    ("undo", "Undo", "back mistake", false),
-    ("redo", "Redo", "again forward", false),
-    ("minimize", "Minimize", "window hide small", false),
+    ("undo", "Undo", "back mistake", Asks::Nothing),
+    ("redo", "Redo", "again forward", Asks::Nothing),
+    ("minimize", "Minimize", "window hide small", Asks::Nothing),
     (
         "maximize",
         "Maximize",
         "window full screen big restore",
-        false,
+        Asks::Nothing,
     ),
     (
         "close-window",
         "Close the window",
         "exit leave background",
-        false,
+        Asks::Nothing,
     ),
 ];
 
@@ -142,7 +177,7 @@ pub struct Here<'a> {
 
 /// For a look it is only what that look can do. With none open it is all there is.
 pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
-    let looks = LOOKS.iter().filter_map(|(id, name, words, chooses)| {
+    let looks = LOOKS.iter().filter_map(|(id, name, words, asks)| {
         let offers = look.map(|look| look.can.get(*id));
         // It is on the list unless this look can't do it.
         let offers = match offers {
@@ -159,9 +194,11 @@ pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
                 PLAY => Sort::Game,
                 _ => Sort::Action,
             },
-            takes: match chooses {
-                false => Takes::Nothing,
-                true => Takes::One(choices(id, offers)),
+            takes: match asks {
+                Asks::Nothing => Takes::Nothing,
+                Asks::Which => Takes::One(choices(id, offers)),
+                Asks::Page => Takes::Page,
+                Asks::Address => Takes::Address,
             },
             of: Vec::new(),
         })

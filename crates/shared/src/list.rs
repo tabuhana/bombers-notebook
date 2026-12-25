@@ -47,7 +47,14 @@ pub enum Sort {
 pub enum Takes {
     Nothing,
     One(Vec<Choice>),
-    Number { least: f64, most: f64 },
+    Number {
+        least: f64,
+        most: f64,
+    },
+    /// One of the notebook, by its id. Which there are is in `See::Pages`.
+    Page,
+    /// On the web, as `address` makes it.
+    Address,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -119,6 +126,15 @@ impl Do {
         let mut words = line.split_whitespace();
         let id = words.next()?.to_lowercase();
         let words: Vec<&str> = words.collect();
+        // Theirs mean something as they are.
+        if [PAGE, WEB].contains(&id.as_str()) {
+            let with = (!words.is_empty()).then(|| words.join(" "));
+            return Some(Self {
+                id,
+                with,
+                for_app: None,
+            });
+        }
         let (with, app) = match words.iter().position(|word| *word == "for") {
             Some(at) => (&words[..at], &words[at + 1..]),
             None => (&words[..], &[][..]),
@@ -167,6 +183,10 @@ impl fmt::Display for Wrong {
 
 /// What has apps to choose from.
 pub const OPEN: &str = "open";
+/// Opens a page of the notebook.
+pub const PAGE: &str = "page";
+/// Opens an address in the user's own browser.
+pub const WEB: &str = "web";
 /// Makes an app the same as everything else again.
 pub const SAME: &str = "same";
 
@@ -181,8 +201,12 @@ impl Do {
             let known = by_id.or_else(|| choices.iter().find(|choice| typed(&choice.name) == said));
             known.map_or(said.clone(), |choice| choice.id.clone())
         };
+        let is_address = thing.is_some_and(|thing| thing.takes == Takes::Address);
         Self {
-            with: self.with.map(|with| named(choices, with)),
+            with: self.with.map(|with| match is_address {
+                true => address(&with).unwrap_or(with),
+                false => named(choices, with),
+            }),
             for_app: self.for_app.map(|one| named(of, one)),
             id: self.id,
         }
@@ -229,7 +253,16 @@ impl Do {
             (Takes::Nothing, Some(with)) => Err(Wrong::Other(format!(
                 "{name} does one thing, so {with} means nothing to it"
             ))),
-            (Takes::One(_), None) => Err(Wrong::Unfinished(format!("{name}: which one?"))),
+            (Takes::One(_) | Takes::Page | Takes::Address, None) => {
+                Err(Wrong::Unfinished(format!("{name}: which one?")))
+            }
+            // Whether it is still there is known where the notes are.
+            (Takes::Page, Some(_)) => Ok(thing),
+            // Only as it is made, so that whoever opens it needs no second look.
+            (Takes::Address, Some(with)) => match address(with).as_deref() == Some(with) {
+                true => Ok(thing),
+                false => Err(Wrong::Other(format!("{with} isn't a web address"))),
+            },
             (Takes::One(choices), Some(with)) => match choices.iter().any(|known| known.id == with)
             {
                 true => Ok(thing),
@@ -244,6 +277,42 @@ impl Do {
             },
         }
     }
+}
+
+/// What was typed, as a web address and never anything else that Windows could open. None when it
+/// isn't one.
+pub fn address(said: &str) -> Option<String> {
+    let said = said.trim();
+    let is_odd = |c: char| c.is_whitespace() || c.is_control() || "\\\"<>".contains(c);
+    if said.contains(is_odd) {
+        return None;
+    }
+    let is_scheme = |start: &str| start.chars().all(|c| c.is_ascii_alphanumeric());
+    let whole = said.split_once("://").filter(|(start, _)| is_scheme(start));
+    let is_here = said.starts_with("localhost");
+    let (scheme, rest) = match whole {
+        Some((scheme, rest)) => (scheme.to_lowercase(), rest),
+        None => (if is_here { "http" } else { "https" }.into(), said),
+    };
+    if !["http", "https"].contains(&scheme.as_str()) {
+        return None;
+    }
+    let host = rest.split(['/', '?', '#']).next()?;
+    let (host, port) = match host.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (host, None),
+    };
+    let is_port = |port: &str| port.parse::<u16>().is_ok_and(|port| port > 0);
+    let is_name = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_alphanumeric() || "-_".contains(c))
+    };
+    // A word alone is somebody's own only when they said so.
+    let is_whole = whole.is_some() || host.contains('.') || host == "localhost";
+    let is_one = is_whole && host.split('.').all(is_name) && port.is_none_or(is_port);
+    is_one.then(|| format!("{scheme}://{rest}"))
 }
 
 /// "Tokyo Night" is typed `tokyo-night`.
@@ -262,6 +331,70 @@ mod tests {
             assert_eq!(Do::read(line).unwrap().to_string(), line);
         }
         assert_eq!(Do::read("  "), None);
+    }
+
+    #[test]
+    fn a_web_address_is_one_and_nothing_else_that_opens() {
+        for (said, made) in [
+            ("example.com", "https://example.com"),
+            (
+                " HTTPS://Example.com/A?b=C#d ",
+                "https://Example.com/A?b=C#d",
+            ),
+            ("http://nas:8080/", "http://nas:8080/"),
+            ("localhost:3000", "http://localhost:3000"),
+            (
+                "example.com/?to=http://x.org",
+                "https://example.com/?to=http://x.org",
+            ),
+            ("münchen.de", "https://münchen.de"),
+        ] {
+            assert_eq!(address(said).as_deref(), Some(made), "{said}");
+            assert_eq!(address(made).as_deref(), Some(made), "{made}");
+        }
+        for not in [
+            "",
+            "word",
+            "word?to=http://example.com",
+            "two words.com",
+            "https://",
+            "https://.com",
+            "file:///C:/Windows",
+            "C:\\Windows\\notepad.exe",
+            "javascript:alert(1)",
+            "mailto:me@example.com",
+            "https://bank.com@example.com",
+            "example.com:port",
+            "steam://run/1",
+        ] {
+            assert_eq!(address(not), None, "{not}");
+        }
+    }
+
+    #[test]
+    fn a_page_and_an_address_stay_as_they_are() {
+        let thing = |id: &str, takes: Takes| Thing {
+            id: id.into(),
+            name: id.into(),
+            words: String::new(),
+            by: By::Look,
+            sort: Sort::Action,
+            takes,
+            of: Vec::new(),
+        };
+        let list = [thing(PAGE, Takes::Page), thing(WEB, Takes::Address)];
+        let line = "web https://example.com/For?Me";
+        let read = Do::read(line).unwrap();
+        assert_eq!(read.to_string(), line);
+        assert!(read.check(&list).is_ok());
+        let short = Do::read("web example.com").unwrap();
+        assert!(short.check(&list).is_err());
+        assert!(short.named(&list).check(&list).is_ok());
+        assert!(Do::read("page 1a2b").unwrap().check(&list).is_ok());
+        for less in ["page", "web"] {
+            let wrong = Do::read(less).unwrap().check(&list).unwrap_err();
+            assert!(matches!(wrong, Wrong::Unfinished(_)));
+        }
     }
 
     #[test]

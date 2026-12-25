@@ -148,6 +148,7 @@ pub fn days(
         aims,
         streak: streak(&met, today),
         best_streak: best_streak(&met),
+        kept: met.len() as u32,
         days: days
             .into_iter()
             .filter(|day| within.contains(&day.day))
@@ -279,6 +280,7 @@ mod tests {
             (date(2026, 1, 12), 4.0),
         ];
         let days = days(habit(), aims, &all, &JANUARY, date(2026, 1, 12));
+        assert_eq!(days.kept, 1);
         assert_eq!((days.days[0].count, days.days[0].is_met), (4.0, true));
         assert_eq!((days.days[1].share, days.days[1].is_met), (0.5, false));
     }

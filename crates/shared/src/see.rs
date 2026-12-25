@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use jiff::Timestamp;
-use jiff::civil::{Date, Time};
+use jiff::civil::{Date, DateTime, Time};
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 use crate::parts::{
@@ -169,13 +170,25 @@ pub struct Fetched {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Weather {
     pub place: String,
+    /// Whose clock it has, such as `Europe/Berlin`.
+    pub zone: String,
     /// When it was asked for.
     pub at: Timestamp,
     pub now: Now,
     /// The next 48, on the place's own clock.
     pub hours: Vec<Hour>,
+    /// All of the first of `days`, from midnight to midnight, also what is over.
+    pub today: Vec<Hour>,
     /// Today and the nine after it.
     pub days: Vec<Day>,
+}
+
+impl Weather {
+    /// What the clock says there.
+    pub fn clock(&self, at: Timestamp) -> DateTime {
+        let zone = TimeZone::get(&self.zone);
+        zone.unwrap_or(TimeZone::UTC).to_datetime(at)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -260,6 +273,10 @@ pub struct Hour {
     pub degrees: f64,
     /// The chance of rain or snow, from 0 to 100.
     pub wet: f64,
+    /// How much of it came or comes in the hour before, in millimetres. Snow counts as the water
+    /// it melts to.
+    pub rain: f64,
+    pub wind: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -272,6 +289,18 @@ pub struct Day {
     pub wind: f64,
     pub sunrise: Option<Time>,
     pub sunset: Option<Time>,
+    pub moon: Moon,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Moon {
+    /// At noon, from 0 to 1: new at 0, half and growing at 0.25, full at 0.5, half and going at
+    /// 0.75. The growing one is lit on the right in the north, and on the left in the south.
+    pub phase: f64,
+    /// It is some 50 minutes later each day, so now and then a day has none. When it sets before it
+    /// rises, it is up at midnight.
+    pub rise: Option<Time>,
+    pub set: Option<Time>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

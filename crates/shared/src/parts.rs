@@ -330,6 +330,8 @@ pub struct HabitDays {
     /// Days in a row that were met, up to today or yesterday.
     pub streak: u32,
     pub best_streak: u32,
+    /// All the days that were ever met, however long ago.
+    pub kept: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -497,6 +499,8 @@ pub struct Bill {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Clock {
     pub timers: Vec<Timer>,
+    /// The last one that rang, with when. It is there until another is started, or it is stopped.
+    pub rang: Option<Timer>,
     pub focus: Option<Focus>,
     pub reminders: Vec<Kept<Reminder>>,
     pub places: Vec<Kept<Place>>,
