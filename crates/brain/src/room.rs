@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use jiff::Timestamp;
-use shared::parts::{CLOCK, NOTEBOOK, Notice, Timing, Write};
+use shared::parts::{CLOCK, NOTEBOOK, Notice, Timing, Unit, Write};
 use shared::see::{See, Seen};
 use shared::{
     Ask, By, Choice, Chosen, Do, EVERYTHING, GAMES, Home, Key, Locking, Look, Mixer, NewAi, OPEN,
@@ -182,6 +182,7 @@ impl Room {
         };
         room.meet_windows();
         room.showing.notes().coin(room.region.coin.clone());
+        room.weigh(&room.chosen());
         room.known_lock = room.lock.shown();
         room.mixer = room.mix();
         Ok(room)
@@ -447,6 +448,7 @@ impl Room {
                 }
             }
             let chosen = self.chosen();
+            self.weigh(&chosen);
             self.tell_all(|_| Tell::Chosen(chosen.clone()));
         }
         let lock = self.lock.shown();
@@ -1031,6 +1033,12 @@ impl Room {
         }
     }
 
+    fn weigh(&self, chosen: &Chosen) {
+        if let Some(unit) = chosen.is(settings::WEIGHT).and_then(Unit::read) {
+            self.showing.notes().unit(unit);
+        }
+    }
+
     fn follow(&mut self, region: Region) {
         if region == self.region {
             return;
@@ -1038,6 +1046,7 @@ impl Room {
         self.showing.notes().coin(region.coin.clone());
         self.region = region;
         let chosen = self.chosen();
+        self.weigh(&chosen);
         self.tell_all(|_| Tell::Chosen(chosen.clone()));
     }
 

@@ -102,6 +102,11 @@ pub fn all(old: &Old, here: &Here, over: &mut Over) -> Chosen {
         let value = word(unit == "12", settings::TWELVE, settings::ALL_DAY);
         puts(settings::HOURS, UNITS, value);
     }
+    // It began with kilos, so only pounds were picked.
+    let weight = old.app("workout").settings.get("unit");
+    if weight.and_then(|unit| unit.as_str()) == Some("lb") {
+        puts(settings::WEIGHT, "weight unit", Value::Word("lb".into()));
+    }
     chosen
 }
 

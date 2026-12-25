@@ -6,6 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use shared::Home;
+use shared::parts::Unit;
 use tokio::sync::mpsc::UnboundedSender;
 use windows::System::UserProfile::GlobalizationPreferences;
 use windows_registry::CURRENT_USER;
@@ -14,7 +15,7 @@ use windows_sys::Win32::System::Registry::{REG_NOTIFY_CHANGE_LAST_SET, RegNotify
 use crate::room::News;
 use crate::settings::{
     ALL_DAY, CELSIUS, DATES, DAY_FIRST, DEGREES, DISTANCE, FAHRENHEIT, HOURS, KILOMETRES, MILES,
-    MONDAY, MONTH_FIRST, SATURDAY, SUNDAY, TWELVE, WEEK, YEAR_FIRST,
+    MONDAY, MONTH_FIRST, SATURDAY, SUNDAY, TWELVE, WEEK, WEIGHT, YEAR_FIRST,
 };
 
 const KEY: &str = r"Control Panel\International";
@@ -80,6 +81,7 @@ impl Region {
                 },
             ),
             (DEGREES, if is_american { FAHRENHEIT } else { CELSIUS }),
+            (WEIGHT, if is_american { Unit::Lb } else { Unit::Kg }.word()),
             (
                 DISTANCE,
                 // The British have grams, and miles.
@@ -143,7 +145,7 @@ mod tests {
         region.chosen.into_values().collect()
     }
 
-    // By their ids: dates, degrees, distance, hours, week.
+    // By their ids: dates, degrees, distance, hours, week, weight.
     #[test]
     fn it_is_as_windows_writes_it() {
         let american = [
@@ -153,7 +155,7 @@ mod tests {
             ("iMeasure", "1"),
             ("Name", "US"),
         ];
-        let is = [MONTH_FIRST, FAHRENHEIT, MILES, TWELVE, SUNDAY];
+        let is = [MONTH_FIRST, FAHRENHEIT, MILES, TWELVE, SUNDAY, "lb"];
         assert_eq!(read(&american), is);
         let british = [
             ("sShortDate", "dd/MM/yyyy"),
@@ -162,10 +164,10 @@ mod tests {
             ("iMeasure", "0"),
             ("Name", "GB"),
         ];
-        let is = [DAY_FIRST, CELSIUS, MILES, ALL_DAY, MONDAY];
+        let is = [DAY_FIRST, CELSIUS, MILES, ALL_DAY, MONDAY, "kg"];
         assert_eq!(read(&british), is);
         let canadian = [("sShortDate", "yyyy-MM-dd"), ("sShortTime", "HH 'h' mm")];
-        let is = [YEAR_FIRST, CELSIUS, KILOMETRES, ALL_DAY, MONDAY];
+        let is = [YEAR_FIRST, CELSIUS, KILOMETRES, ALL_DAY, MONDAY, "kg"];
         assert_eq!(read(&canadian), is);
         assert_eq!(read(&[])[0], DAY_FIRST);
     }

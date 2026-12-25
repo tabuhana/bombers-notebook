@@ -9,11 +9,12 @@ use jiff::tz::TimeZone;
 use shared::Lock;
 use shared::parts::{
     self, Account, Aim, Bill, Budget, CALENDAR, CLOCK, Currency, Exercise, FITNESS, Felt, FoodGoal,
-    HABITS, Habit, Kept, Lifted, MONEY, MOODS, Mood, NOTEBOOK, Paid, Piece, Place,
+    HABITS, Habit, Kept, Lifted, MONEY, MOODS, Mood, NOTEBOOK, Paid, Piece, Place, Unit,
 };
 use termina_core::{Found, Id, Is, Order, Spot, Things, Turn, Undated};
 
 use super::set::{Keeps, Of, Set, is_same};
+use super::units::Units;
 use super::{fitness, habits, money, moods, pages, repeat, times};
 
 pub const GONE: &str = "That isn't there any more";
@@ -68,6 +69,7 @@ pub struct Book<'a> {
     pub today: Date,
     /// What Windows counts money in.
     pub coin: Option<&'a str>,
+    pub units: &'a Units,
 }
 
 impl Book<'_> {
@@ -142,6 +144,7 @@ impl Book<'_> {
                 day: date,
                 at: &at,
                 digits,
+                unit: self.units.at(id.datetime()),
             };
             match T::read(&of) {
                 Some(is) => all.push(Kept {
@@ -184,6 +187,7 @@ impl Book<'_> {
                 day: Some(one.day),
                 at: place,
                 digits,
+                unit: self.units.at(one.id.datetime()),
             };
             match T::read(&of) {
                 Some(is) => all.push(Kept {
@@ -202,6 +206,7 @@ pub struct Write<'a> {
     pub lock: &'a Lock,
     pub today: Date,
     pub coin: Option<&'a str>,
+    pub units: &'a Units,
     /// What each change before this one made.
     pub made: Vec<Option<Id>>,
 }
@@ -241,6 +246,7 @@ impl Write<'_> {
             lock: self.lock,
             today: self.today,
             coin: self.coin,
+            units: self.units,
         }
     }
 
@@ -567,6 +573,8 @@ fn read_one<T: Keeps>(turn: &Turn, id: Id, digits: u8) -> Result<T, Trouble> {
         day,
         at: place,
         digits,
+        // What Bombers wrote itself says it.
+        unit: Unit::Kg,
     };
     Ok(T::read(&of).ok_or(GONE)?)
 }
@@ -653,6 +661,8 @@ fn rename_in<T: Keeps>(
             day: one.date.or(Some(Date::MIN)),
             at: &at,
             digits,
+            // No weight goes by a name.
+            unit: Unit::Kg,
         });
         let Some(mut is) = read else {
             continue;
@@ -747,6 +757,7 @@ mod tests {
             lock: &Lock::default(),
             today: Date::constant(2026, 7, 1),
             coin,
+            units: &Units::default(),
             made: Vec::new(),
         };
         let paid = Paid {
@@ -773,6 +784,7 @@ mod tests {
             lock: &Lock::default(),
             today: Date::constant(2026, 7, 1),
             coin: *coin.last().unwrap(),
+            units: &Units::default(),
         };
         let codes = book.all::<Currency>().unwrap().into_iter();
         let digits = book.digits().unwrap();

@@ -17,6 +17,7 @@ use super::{No, last};
 use crate::notes::book::{Book, part_of};
 use crate::notes::pages::links_to;
 use crate::notes::set::Set;
+use crate::notes::units::Units;
 
 pub const PEOPLE: &str = "people";
 const ROWS: &str = "lists and lines about people";
@@ -212,6 +213,7 @@ pub fn name_tie(turn: &mut Turn, today: Date, name: &str, ends: [Id; 2]) -> Resu
         lock: &lock,
         today,
         coin: None,
+        units: &Units::default(),
     };
     let [one, other] = links_to(&book, ends)?.ok_or("one of them has no page")?;
     let mut made = Vec::new();

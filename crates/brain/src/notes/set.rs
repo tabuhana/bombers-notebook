@@ -8,6 +8,7 @@ use jiff::civil::{Date, Time};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use shared::parts::Unit;
 use termina_core::Said;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -25,6 +26,8 @@ pub struct Of<'a> {
     pub at: &'a [String],
     /// How many digits an amount of money has after the point.
     pub digits: u8,
+    /// Of a weight that doesn't say.
+    pub unit: Unit,
 }
 
 pub trait Keeps: Sized {

@@ -4,13 +4,17 @@ use std::collections::BTreeMap;
 
 use jiff::civil::Date;
 use shared::parts::{
-    Amounts, Eaten, Exercise, FoodDay, FoodGoal, FoodKind, Kept, Lifted, Planned, Weight,
+    Amounts, Eaten, Exercise, FoodDay, FoodGoal, FoodKind, Heavy, Kept, Lifted, Planned, Weight,
 };
 
-use super::set::{Keeps, Of, Set, is_path, is_same, number};
+use super::set::{Keeps, Of, Set, is_path, is_same};
 
 const AMOUNTS: [&str; 4] = ["calories", "protein", "carbs", "fat"];
 const PLAN: &str = "plan";
+
+fn weight(of: &Of) -> Option<Heavy> {
+    Heavy::read(of.set.one("weight")?, of.unit)
+}
 
 fn amounts(set: &Set) -> Amounts {
     let [calories, protein, carbs, fat] = AMOUNTS.map(|name| set.number(name).unwrap_or(0.0));
@@ -129,7 +133,7 @@ impl Keeps for Exercise {
             sets: of.set.read("sets").unwrap_or(1),
             reps: of.set.read("reps").unwrap_or(1),
             reps_to: of.set.read("to"),
-            weight: of.set.number("weight"),
+            weight: weight(of),
         })
     }
 
@@ -156,7 +160,7 @@ impl Keeps for Lifted {
             day: of.day?,
             name: of.at.last()?.clone(),
             reps: of.set.read("reps")?,
-            weight: of.set.number("weight"),
+            weight: weight(of),
         })
     }
 
@@ -184,7 +188,7 @@ impl Keeps for Weight {
         let text = of.set.one("weight").or(of.set.text.as_deref())?;
         Some(Self {
             day: of.day?,
-            weight: number(text)?,
+            weight: Heavy::read(text, of.unit)?,
         })
     }
 
@@ -223,7 +227,7 @@ pub fn added_up(eaten: &[Kept<Eaten>]) -> Vec<FoodDay> {
 pub fn best(lifted: &[Kept<Lifted>]) -> Vec<Lifted> {
     let mut best: Vec<Lifted> = Vec::new();
     for Kept { is, .. } in lifted {
-        let heavy = |one: &Lifted| (one.weight.unwrap_or(0.0), one.reps);
+        let heavy = |one: &Lifted| (one.weight.map_or(0.0, Heavy::kilos), one.reps);
         match best.iter_mut().find(|one| is_same(&one.name, &is.name)) {
             Some(one) if heavy(is) > heavy(one) => *one = is.clone(),
             Some(_) => {}
@@ -236,8 +240,14 @@ pub fn best(lifted: &[Kept<Lifted>]) -> Vec<Lifted> {
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
+    use shared::parts::Unit;
 
     use super::*;
+
+    fn kg(much: f64) -> Heavy {
+        let unit = Unit::Kg;
+        Heavy { much, unit }
+    }
 
     fn lifted(name: &str, reps: u32, weight: f64) -> Kept<Lifted> {
         Kept {
@@ -246,7 +256,7 @@ mod tests {
                 day: date(2026, 1, 5),
                 name: name.into(),
                 reps,
-                weight: Some(weight),
+                weight: Some(kg(weight)),
             },
         }
     }
@@ -261,7 +271,12 @@ mod tests {
         ];
         let best = best(&all);
         assert_eq!(best.len(), 2);
-        assert_eq!((best[0].reps, best[0].weight), (8, Some(60.0)));
+        assert_eq!((best[0].reps, best[0].weight), (8, Some(kg(60.0))));
+        // More pounds aren't more.
+        let mut pounds = lifted("Squat", 5, 200.0);
+        pounds.is.weight = Heavy::read("200 lb", Unit::Kg);
+        let [pounds, kilos] = [pounds, lifted("Squat", 1, 100.0)];
+        assert_eq!(super::best(&[pounds, kilos])[0].weight, Some(kg(100.0)));
     }
 
     #[test]
@@ -275,9 +290,12 @@ mod tests {
             day: Some(date(2026, 1, 5)),
             at: &at,
             digits: 2,
+            unit: Unit::Lb,
         };
         let read = Lifted::read(&of).unwrap();
-        assert_eq!((read.name.as_str(), read.weight), ("bench", Some(62.5)));
+        let pounds = Heavy::read("62.5 lb", Unit::Kg);
+        assert_eq!((read.name.as_str(), read.weight), ("bench", pounds));
+        assert_eq!(read.write(2).0.one("weight"), Some("62.5 lb"));
         assert!(is_exercise("PLAN").is_err() && is_exercise("Plank").is_ok());
     }
 }

@@ -13,6 +13,7 @@ mod pages;
 mod repeat;
 mod set;
 pub mod times;
+mod units;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
@@ -26,7 +27,7 @@ use jiff::civil::Date;
 use shared::parts::{
     self, Aim, CLOCK, Calendar, Currency, Eaten, Event, Exercise, Felt, Food, FoodKind, Goal,
     Habit, Habits, Kept, Lifted, MOODS, Money, Mood, Moods, OnDay, Other, Paid, Place, Planned,
-    Reminder, Todo, Weight, Workouts,
+    Reminder, Todo, Unit, Weight, Workouts,
 };
 use shared::see::{See, Seen};
 use shared::{Home, Lock};
@@ -36,6 +37,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::room::News;
 use book::{Book, Trouble, Write};
 use set::Set;
+use units::Units;
 
 /// Where `tatl` keeps its file too.
 const FOLDER: &str = "TATL_HOME";
@@ -67,6 +69,8 @@ enum Order {
     TakeBack(Asked, bool),
     /// What Windows counts money in.
     Coin(Option<String>),
+    /// What weights are in.
+    Unit(Unit),
     Changed,
 }
 
@@ -83,6 +87,7 @@ impl Notes {
             say,
             lock,
             coin: None,
+            units: Units::open(&home.folder),
             looked: BTreeSet::new(),
             told: BTreeMap::new(),
             times: None,
@@ -103,6 +108,10 @@ impl Notes {
 
     pub fn coin(&self, coin: Option<String>) {
         let _ = self.0.send(Order::Coin(coin));
+    }
+
+    pub fn unit(&self, unit: Unit) {
+        let _ = self.0.send(Order::Unit(unit));
     }
 
     pub fn write(&self, asked: Asked, all: Vec<parts::Write>) {
@@ -137,6 +146,7 @@ struct Shelf {
     say: UnboundedSender<News>,
     lock: Lock,
     coin: Option<String>,
+    units: Units,
     looked: BTreeSet<See>,
     /// What each was told last.
     told: BTreeMap<See, Seen>,
@@ -210,6 +220,7 @@ impl Shelf {
             }
             Order::Lock(lock) => self.lock = lock,
             Order::Coin(coin) => self.coin = coin,
+            Order::Unit(unit) => self.units.becomes(unit, SystemTime::now()),
             Order::Changed => {}
             Order::Write(asked, all) => {
                 let wrote = self.write(&all).map_err(|why| why.0);
@@ -249,11 +260,15 @@ impl Shelf {
 
     fn write(&mut self, all: &[parts::Write]) -> Result<Vec<Option<String>>, Trouble> {
         let (lock, today, coin) = (self.lock.clone(), today(), self.coin.clone());
-        self.open()?.change(SystemTime::now(), |turn| {
+        self.open()?;
+        let open = self.open.as_mut().ok_or("The notes aren't open")?;
+        let units = &self.units;
+        open.things.change(SystemTime::now(), |turn| {
             let mut write = Write {
                 lock: &lock,
                 today,
                 coin: coin.as_deref(),
+                units,
                 made: Vec::new(),
             };
             for one in all {
@@ -306,6 +321,7 @@ impl Shelf {
                     lock: &self.lock,
                     today: self.today,
                     coin: self.coin.as_deref(),
+                    units: &self.units,
                 };
                 let Ok(times) = book.all().and_then(|one| Ok((one, book.all()?))) else {
                     return;
@@ -328,6 +344,7 @@ impl Shelf {
             lock: &self.lock,
             today: self.today,
             coin: self.coin.as_deref(),
+            units: &self.units,
         };
         Ok(match see {
             See::Calendar { from, to } => Seen::Calendar(calendar_of(&book, &(*from..=*to))?),

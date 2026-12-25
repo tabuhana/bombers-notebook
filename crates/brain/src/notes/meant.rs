@@ -4,9 +4,9 @@
 use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::{Span, ToSpan};
 use shared::parts::{
-    CALENDAR, CLOCK, Eaten, Event, Every, FITNESS, Felt, FoodKind, HABITS, Kept, Lifted, MONEY,
-    MOODS, Meal, Meant, Mood, NOTEBOOK, Note, Order, Paid, Piece, Reminder, Spot, Todo, Weight,
-    Write,
+    CALENDAR, CLOCK, Eaten, Event, Every, FITNESS, Felt, FoodKind, HABITS, Heavy, Kept, Lifted,
+    MONEY, MOODS, Meal, Meant, Mood, NOTEBOOK, Note, Order, Paid, Piece, Reminder, Spot, Todo,
+    Unit, Weight, Write,
 };
 use termina_core::{Is, handle};
 
@@ -20,7 +20,6 @@ const QUICK: &str = "Quick notes";
 const MORNING: Time = jiff::civil::time(9, 0, 0, 0);
 
 /// What the parts have in them, but for what is locked.
-#[derive(Default)]
 pub struct Known {
     habits: Vec<(String, String)>,
     moods: Vec<Kept<Mood>>,
@@ -28,6 +27,8 @@ pub struct Known {
     accounts: Vec<String>,
     budgets: Vec<String>,
     digits: u8,
+    /// Of a weight that is only a number.
+    unit: Unit,
     quick: Option<String>,
     shows: Vec<&'static str>,
 }
@@ -39,7 +40,13 @@ impl Known {
         let mut known = Self {
             shows: shows.collect(),
             digits: book.digits()?,
-            ..Self::default()
+            unit: book.units.now(),
+            habits: Vec::new(),
+            moods: Vec::new(),
+            foods: Vec::new(),
+            accounts: Vec::new(),
+            budgets: Vec::new(),
+            quick: None,
         };
         if known.has(HABITS)
             && let Some(section) = book.things.section_id(&[habits::PATH])?
@@ -464,29 +471,25 @@ fn mood(_: &str, when: &When, known: &Known, now: DateTime) -> Option<Meant> {
     ))
 }
 
-/// `60kg`, `60 kg` and `60` are the same.
-fn without_unit(words: &[String], units: &[&str]) -> Vec<String> {
-    let mut words = words.to_vec();
-    if let Some(last) = words.last().map(|last| last.to_lowercase()) {
-        if units.contains(&last.as_str()) {
-            words.pop();
-        } else if let Some(short) = units.iter().find_map(|unit| last.strip_suffix(unit))
-            && number(short).is_some()
-        {
-            words.pop();
-            words.push(short.into());
-        }
+/// The weight at the end, as `60kg`, `60 kg`, `@60` or `60`, with what is before it.
+fn heavy_last(words: &[String], unit: Unit) -> Option<(Heavy, &[String])> {
+    let (last, before) = words.split_last()?;
+    let read = |word: &str, unit| Heavy::read(word.trim_start_matches('@'), unit);
+    if let Some(said) = Unit::read(last) {
+        let (much, before) = before.split_last()?;
+        // `60 kg kg` is nothing.
+        number(much.trim_start_matches('@'))?;
+        return Some((read(much, said)?, before));
     }
-    words
+    Some((read(last, unit)?, before))
 }
 
 fn weight(_: &str, when: &When, known: &Known, now: DateTime) -> Option<Meant> {
-    let words = without_unit(&when.rest, &["kg", "lb", "lbs"]);
-    let (weight, before) = number_last(&words)?;
+    let (weight, before) = heavy_last(&when.rest, known.unit)?;
     let name = before.join(" ").to_lowercase();
     let is_it = ["weight", "i weigh", "my weight"].contains(&name.as_str());
     let day = when.day.unwrap_or(now.date());
-    (is_it && known.has(FITNESS) && weight > 0.0 && day <= now.date()).then(|| {
+    (is_it && known.has(FITNESS) && weight.much > 0.0 && day <= now.date()).then(|| {
         one(
             format!("Weight: {weight}"),
             Piece::Weight(Weight { day, weight }),
@@ -494,36 +497,58 @@ fn weight(_: &str, when: &When, known: &Known, now: DateTime) -> Option<Meant> {
     })
 }
 
+/// `bench 3x12 60kg`, `pull-ups 3x8`, or one set, as `squat 5 135lb`.
 fn lifted(_: &str, when: &When, known: &Known, now: DateTime) -> Option<Meant> {
-    let words = without_unit(&when.rest, &["kg", "lb", "lbs"]);
-    let sets = |word: &str| {
+    let words = &when.rest;
+    let sets = |word: &String| {
         let (sets, reps) = word.split_once(['x', 'X', '×'])?;
         let (sets, reps): (u32, u32) = (sets.parse().ok()?, reps.parse().ok()?);
         ((1..=20).contains(&sets) && (1..=1000).contains(&reps)).then_some((sets, reps))
     };
-    let (at, (sets, reps)) = words
-        .iter()
-        .enumerate()
-        .find_map(|(at, word)| Some((at, sets(word)?)))?;
-    let name = words[..at].join(" ");
-    let weight = match &words[at + 1..] {
-        [] => None,
-        [weight] => Some(number(weight.trim_start_matches('@'))?),
-        _ => return None,
+    let (name, sets, reps, weight) = match words.iter().position(|word| sets(word).is_some()) {
+        Some(at) => {
+            let (sets, reps) = sets(&words[at])?;
+            let weight = match &words[at + 1..] {
+                [] => None,
+                after => {
+                    let (weight, before) = heavy_last(after, known.unit)?;
+                    Some(weight).filter(|_| before.is_empty())
+                }
+            };
+            // Something else comes after it.
+            if weight.is_none() && at + 1 < words.len() {
+                return None;
+            }
+            (words[..at].join(" "), sets, reps, weight)
+        }
+        None => {
+            // Only with its unit, or `room 5 135` would be one.
+            let is_said = words.last()?.ends_with(char::is_alphabetic);
+            let (weight, before) = heavy_last(words, known.unit).filter(|_| is_said)?;
+            let (reps, name) = before.split_last()?;
+            let reps = reps.parse().ok().filter(|reps| (1..=1000).contains(reps))?;
+            (name.join(" "), 1, reps, Some(weight))
+        }
     };
     let day = when.day.unwrap_or(now.date());
     if name.is_empty() || !known.has(FITNESS) || day > now.date() {
         return None;
     }
     let with = weight.map_or(String::new(), |weight| format!(" with {weight}"));
+    let times = if sets == 1 {
+        "1 set"
+    } else {
+        &format!("{sets} sets")
+    };
+    let says = format!("{name}: {times} of {reps}{with}");
     let set = Write::New(Piece::Lifted(Lifted {
         day,
-        name: name.clone(),
+        name,
         reps,
         weight,
     }));
     Some(Meant {
-        says: format!("{name}: {sets} sets of {reps}{with}"),
+        says,
         writes: vec![set; sets as usize],
     })
 }
@@ -703,6 +728,7 @@ mod tests {
             accounts: vec!["Bank".into(), "Cash".into()],
             budgets: vec!["Food".into()],
             digits: 2,
+            unit: Unit::Lb,
             quick: Some("q".into()),
             shows: vec![CALENDAR, CLOCK, FITNESS, HABITS, MONEY, MOODS, NOTEBOOK],
         }
@@ -772,9 +798,9 @@ mod tests {
         assert!(matches!(&first("feeling calm and tired")[..],
             [Write::New(Piece::Felt(felt))] if felt.moods == ["Calm", "Tired"]));
         assert!(matches!(&first("weight 72.5 kg")[..],
-            [Write::New(Piece::Weight(weight))] if weight.weight == 72.5));
+            [Write::New(Piece::Weight(weight))] if weight.weight.to_string() == "72.5 kg"));
         assert!(matches!(&first("bench 3x12 60kg")[..],
-            [Write::New(Piece::Lifted(set)), _, _] if set.reps == 12 && set.weight == Some(60.0)));
+            [Write::New(Piece::Lifted(set)), _, _] if set.reps == 12));
         assert!(matches!(&first("2 oats")[..],
             [Write::New(Piece::Eaten(eaten))] if eaten.amounts.calories == 380.0));
         assert!(matches!(&first("coffee 3.50 cash")[..],
@@ -785,6 +811,37 @@ mod tests {
             [Write::New(Piece::Reminder(one))] if one.name == "call mum" && one.day == NOW.date()));
         assert!(matches!(&first("todo taxes by friday")[..],
             [Write::New(Piece::Todo(todo))] if todo.name == "taxes" && todo.by.is_some()));
+    }
+
+    #[test]
+    fn a_weight_keeps_the_unit_it_was_typed_with() {
+        for (line, sets, reps, weight) in [
+            ("squat 5 135lb", 1, 5, Some("135 lb")),
+            ("squat 5 135 kg", 1, 5, Some("135 kg")),
+            ("bench 3x12 60kg", 3, 12, Some("60 kg")),
+            ("bench 3x12 @60 KG", 3, 12, Some("60 kg")),
+            ("bench 3x12 135", 3, 12, Some("135 lb")),
+            ("pull-ups 3x8", 3, 8, None),
+        ] {
+            let all = first(line);
+            let [Write::New(Piece::Lifted(set)), ..] = &all[..] else {
+                panic!("{line}: {all:?}");
+            };
+            let is = set.weight.map(|weight| weight.to_string());
+            let read = (all.len(), set.reps, is.as_deref());
+            assert_eq!(read, (sets, reps, weight), "{line}");
+        }
+        for line in [
+            "room 5 135",
+            "bench 3x12 60 cm",
+            "bench 3x12 60 kg today or so",
+        ] {
+            let is_one = |one: &Write| matches!(one, Write::New(Piece::Lifted(_)));
+            assert!(!first(line).iter().any(is_one), "{line}");
+        }
+        let says = |line: &str| meant(line, &known(), NOW).remove(0).says;
+        assert_eq!(says("squat 5 135lb"), "squat: 1 set of 5 with 135 lb");
+        assert_eq!(says("weight 160"), "Weight: 160 lb");
     }
 
     #[test]
@@ -799,8 +856,8 @@ mod tests {
         assert!(meant("  ", &known(), NOW).is_empty());
         let locked = Known {
             shows: vec![NOTEBOOK],
-            digits: 2,
-            ..Known::default()
+            quick: None,
+            ..known()
         };
         let all = meant("calm friday 14:30", &locked, NOW);
         assert_eq!(all.len(), 1);

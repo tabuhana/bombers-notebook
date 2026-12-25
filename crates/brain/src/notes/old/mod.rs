@@ -32,6 +32,7 @@ use termina_core::{Id, Is as Found, Order, Said, Spot, Things, Turn, handle};
 use super::book::{Book, Trouble, Write};
 use super::pages::draw;
 use super::set::Set;
+use super::units::Units;
 use super::{habits, money};
 pub use chosen::{Chosen, Here};
 use parts::{Is, Item};
@@ -417,6 +418,7 @@ impl Bring {
             lock: &lock,
             today,
             coin: None,
+            units: &Units::default(),
         };
         let digits = book.digits()?;
         let mut there = BTreeSet::new();
@@ -511,6 +513,7 @@ impl Bring {
             lock: &self.lock,
             today: self.today,
             coin: None,
+            units: &Units::default(),
             made: Vec::new(),
         };
         let mut made = Vec::new();

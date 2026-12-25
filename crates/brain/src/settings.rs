@@ -63,6 +63,7 @@ pub const FAHRENHEIT: &str = "fahrenheit";
 pub const DISTANCE: &str = "distance";
 pub const KILOMETRES: &str = "kilometres";
 pub const MILES: &str = "miles";
+pub const WEIGHT: &str = "weight";
 pub const HOURS: &str = "hours";
 pub const ALL_DAY: &str = "24";
 pub const TWELVE: &str = "12";
@@ -356,6 +357,18 @@ pub const ALL: &[Setting] = &[
             AS_WINDOWS,
             (KILOMETRES, "Kilometres", "metric km"),
             (MILES, "Miles", "american mph"),
+        ]),
+        starts: Starts::Word(WINDOWS),
+    },
+    Setting {
+        id: WEIGHT,
+        name: "Weight",
+        words: "fitness gym body sets lift units",
+        // The words are those of `parts::Unit`.
+        kind: Kind::One(&[
+            AS_WINDOWS,
+            ("kg", "Kilograms", "metric kilos"),
+            ("lb", "Pounds", "american lbs"),
         ]),
         starts: Starts::Word(WINDOWS),
     },

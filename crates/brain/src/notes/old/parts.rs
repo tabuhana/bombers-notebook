@@ -8,8 +8,8 @@ use jiff::{Span, ToSpan};
 use serde_json::Value;
 use shared::parts::{
     Account, Aim, Amounts, Bill, Budget, Currency, Eaten, Event, Every, Exercise, Feel, Felt,
-    FoodGoal, FoodKind, Goal, Habit, Lifted, Meal, Mood, Paid, Piece, Reminder, Steps, Todo,
-    Weekday,
+    FoodGoal, FoodKind, Goal, Habit, Heavy, Lifted, Meal, Mood, Paid, Piece, Reminder, Steps, Todo,
+    Unit, Weekday,
 };
 use termina_core::handle;
 
@@ -568,7 +568,7 @@ fn exercise(row: &Row, name: String, routine: Option<&str>, on: Option<Weekday>)
         weight: None,
     };
     let step = row.number("step").filter(|step| *step > 0.0);
-    let unit = row.text("step_unit").unwrap_or_default();
+    let unit = row.text("step_unit").unwrap_or("kg");
     let step = step.map(|step| format!("{step} {unit}").trim().to_owned());
     let rest = row.count("rest").filter(|rest| *rest > 0);
     let more = Set::default()
@@ -638,6 +638,11 @@ fn of_workouts(app: &App, over: &mut Over) {
             over.not(files::WORKOUTS, UNREADABLE);
             continue;
         };
+        // Without one it was in kilos there.
+        let Some(unit) = Unit::read(row.text("unit").unwrap_or("kg")) else {
+            over.not(files::WORKOUTS, UNREADABLE);
+            continue;
+        };
         let mut pieces = Vec::new();
         for set in sets {
             let name = set
@@ -646,11 +651,12 @@ fn of_workouts(app: &App, over: &mut Over) {
             let Some(reps) = set.count("reps").filter(|reps| *reps > 0) else {
                 continue;
             };
+            let much = set.number("weight").filter(|much| *much > 0.0);
             let lifted = Lifted {
                 day,
                 name: name.unwrap_or_else(|| "Exercise".into()),
                 reps,
-                weight: set.number("weight").filter(|weight| *weight > 0.0),
+                weight: much.map(|much| Heavy { much, unit }),
             };
             let is_first = pieces.is_empty();
             let at = |name: &str| {
@@ -659,7 +665,6 @@ fn of_workouts(app: &App, over: &mut Over) {
             };
             let more = Set::default()
                 .maybe("routine", row.text("routine_name"))
-                .maybe("unit", row.text("unit").filter(|unit| *unit != "kg"))
                 .maybe("from", at("started"))
                 .maybe("until", at("ended"));
             pieces.push((Piece::Lifted(lifted), more));

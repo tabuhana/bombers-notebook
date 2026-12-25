@@ -131,6 +131,7 @@ mod tests {
                 day,
                 at: &[],
                 digits: 2,
+                unit: shared::parts::Unit::Kg,
             })
         };
         assert_eq!(read(&Set::text("calm")).unwrap().moods, ["calm"]);

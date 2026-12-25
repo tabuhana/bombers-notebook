@@ -280,7 +280,7 @@ pub struct Exercise {
     /// From `reps` up to this many.
     #[serde(default)]
     pub reps_to: Option<u32>,
-    pub weight: Option<f64>,
+    pub weight: Option<Heavy>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -301,14 +301,84 @@ pub struct Lifted {
     pub day: Date,
     pub name: String,
     pub reps: u32,
-    pub weight: Option<f64>,
+    pub weight: Option<Heavy>,
 }
 
 /// Of the user.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Weight {
     pub day: Date,
-    pub weight: f64,
+    pub weight: Heavy,
+}
+
+/// As it was typed, and it stays so. Which one it is shown in is the setting `weight`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Heavy {
+    pub much: f64,
+    pub unit: Unit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Unit {
+    Kg,
+    Lb,
+}
+
+impl Unit {
+    pub fn read(word: &str) -> Option<Self> {
+        match word.to_lowercase().as_str() {
+            "kg" | "kgs" | "kilo" | "kilos" => Some(Self::Kg),
+            "lb" | "lbs" | "pound" | "pounds" => Some(Self::Lb),
+            _ => None,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Kg => "kg",
+            Self::Lb => "lb",
+        }
+    }
+
+    fn kilos(self) -> f64 {
+        match self {
+            Self::Kg => 1.0,
+            Self::Lb => 0.453_592_37,
+        }
+    }
+}
+
+impl Heavy {
+    /// `60kg`, `135 lb`, `62,5`. Only a number is in `unit`, which is the setting.
+    pub fn read(typed: &str, unit: Unit) -> Option<Self> {
+        let typed = typed.trim();
+        let (much, unit) = match typed.find(char::is_alphabetic) {
+            Some(at) => (&typed[..at], Unit::read(&typed[at..])?),
+            None => (typed, unit),
+        };
+        let much: f64 = much.trim().replace(',', ".").parse().ok()?;
+        (much.is_finite() && much >= 0.0).then_some(Self { much, unit })
+    }
+
+    pub fn kilos(self) -> f64 {
+        self.much * self.unit.kilos()
+    }
+
+    /// The same to look at, to a tenth. What is in that unit already stays as it was typed.
+    pub fn shown_in(self, unit: Unit) -> Self {
+        if unit == self.unit {
+            return self;
+        }
+        let much = (self.kilos() / unit.kilos() * 10.0).round() / 10.0;
+        Self { much, unit }
+    }
+}
+
+impl std::fmt::Display for Heavy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {}", self.much, self.unit.word())
+    }
 }
 
 // Habits
@@ -790,4 +860,30 @@ pub enum Pen {
         across: f32,
         down: f32,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_weight_keeps_its_unit_and_is_shown_in_the_other() {
+        let read = |typed: &str| Heavy::read(typed, Unit::Lb).map(|heavy| heavy.to_string());
+        for (typed, is) in [
+            ("135lb", "135 lb"),
+            ("60 kg", "60 kg"),
+            ("62,5KG", "62.5 kg"),
+            ("135", "135 lb"),
+        ] {
+            assert_eq!(read(typed).as_deref(), Some(is), "{typed}");
+        }
+        for wrong in ["", "kg", "60 cm", "60 kg x", "-5", "NaN"] {
+            assert_eq!(read(wrong), None, "{wrong}");
+        }
+        let heavy = Heavy::read("60 kg", Unit::Lb).unwrap();
+        assert_eq!(heavy.shown_in(Unit::Lb).to_string(), "132.3 lb");
+        assert_eq!(heavy.shown_in(Unit::Kg), heavy);
+        let heavy = Heavy::read("135", Unit::Lb).unwrap();
+        assert_eq!(heavy.shown_in(Unit::Kg).to_string(), "61.2 kg");
+    }
 }

@@ -1,6 +1,6 @@
 use jiff::civil::date;
 use serde_json::{Value, json};
-use shared::parts::{Every, Feel, Felt, Meal, Todo, Weekday};
+use shared::parts::{Every, Feel, Felt, Heavy, Meal, Todo, Unit, Weekday};
 use tempfile::TempDir;
 
 use super::*;
@@ -84,6 +84,7 @@ impl Pc {
             lock: &Lock::default(),
             today: TODAY,
             coin: None,
+            units: &Units::default(),
         };
         look(&book).unwrap()
     }
@@ -268,6 +269,7 @@ fn what_is_here_already_isnt_written_over() {
                 lock: &lock,
                 today,
                 coin: None,
+                units: &Units::default(),
                 made: Vec::new(),
             };
             write.brings(turn, &Piece::Mood(mine.clone()), &Set::default())
@@ -480,6 +482,7 @@ fn money_is_the_same_to_the_coin_and_moving_it_is_one_line() {
             lock: &lock,
             today,
             coin: None,
+            units: &Units::default(),
             made: Vec::new(),
         };
         let day = date(2026, 6, 30);
@@ -559,8 +562,24 @@ fn food_and_workouts_come_whole() {
     let best = fitness::best(&lifted);
     assert_eq!(
         (lifted.len(), best[0].weight, lifted[1].is.weight),
-        (2, Some(62.5), None)
+        (2, Heavy::read("62.5 kg", Unit::Lb), None)
     );
+    // Also once Bombers counts in pounds.
+    let folder = tempfile::tempdir().unwrap();
+    let mut units = Units::open(folder.path());
+    units.becomes(Unit::Lb, std::time::UNIX_EPOCH);
+    let things = Things::open(&pc.notes()).unwrap();
+    let book = Book {
+        things: &things,
+        lock: &Lock::default(),
+        today: TODAY,
+        coin: None,
+        units: &units,
+    };
+    let lifted = book
+        .between::<shared::parts::Lifted>(book.ever(), 2)
+        .unwrap();
+    assert_eq!(fitness::best(&lifted.0)[0].weight, best[0].weight);
 }
 
 #[test]

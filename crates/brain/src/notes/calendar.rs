@@ -128,6 +128,7 @@ mod tests {
             day,
             at: &[],
             digits: 2,
+            unit: shared::parts::Unit::Kg,
         };
         T::read(&of).unwrap()
     }

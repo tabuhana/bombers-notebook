@@ -31,7 +31,9 @@ fn end(folder: &Path) {
     let what = ProcessRefreshKind::nothing()
         .with_cwd(UpdateKind::Always)
         .with_exe(UpdateKind::Always);
-    let mut system = System::new();
+    let Ok(mut system) = System::new() else {
+        return;
+    };
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, what);
     let is_in = |one: &&Process| {
         let mut places = [one.cwd(), one.exe()].into_iter().flatten();

@@ -41,7 +41,8 @@ crates/brain/src/       `bombers.exe`
                         files.rs: folders, tags and covers; stations.rs: finding one
   notes/                the built-in parts, out of the user's notes in Termina. mod.rs: the thread that reads
                         them; book.rs: what may be read, and every change; set.rs: a piece's details; repeat.rs;
-                        pages.rs: the notebook; meant.rs: what a typed line could be; one file for each part
+                        pages.rs: the notebook; meant.rs: what a typed line could be; units.rs: what a bare weight
+                        was in; one file for each part
   apps.rs               the apps that were added with Link, and opening one
   clock.rs, bell.rs     timers, Pomodoro and reminders, and what they sound like
   monitor.rs            how this PC is doing. cards.rs and network.rs ask Windows for a part of it
@@ -145,6 +146,9 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   Undo is refused while any part is locked, because nobody can tell beforehand what it would bring back.
 - Money is counted in the smallest coin, never in fractions. A line no amount can be read from is counted in
   `unread`, and never guessed.
+- A weight keeps the unit it was typed with: `135 lb`. The setting `weight` says what it is shown in, and what a bare
+  number is. One typed in `tatl` without a unit is what the setting was when it was written, so `weights.json`, beside
+  the settings, keeps since when each counted.
 - What a write changed is shown before its `Done`. So whoever types keeps what they have until nothing they sent is
   waited for any more, and then takes what was shown last.
 - Bombers runs Link's program, `bottle.exe` beside it, and doesn't use its code. `start` is passed on to a look that
