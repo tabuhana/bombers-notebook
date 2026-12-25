@@ -594,6 +594,82 @@ fn notes_become_pages_in_the_same_folders() {
 }
 
 #[test]
+fn people_are_at_the_top_with_what_was_said_of_them_already() {
+    let mut pc = Pc::new();
+    let anna = json!({ "name": "Anna", "old_id": "a-1", "birthday": "1990-02-03",
+        "nickname": "Annie", "relationship": "r", "me": false, "page": "page.md",
+        "avatar_file": "a.png", "created": "2025-03-04T05:06:07" });
+    pc.record("bombers/person", "A", &anna);
+    pc.record("bombers/person", "M", &json!({ "name": "Money" }));
+    pc.record("bombers/relationship", "r", &json!({ "name": "Friend" }));
+    let rows = [
+        json!({ "person": "A", "kind": "tags", "label": "Favorites", "order": 0,
+            "tags": ["tea", "snow"] }),
+        json!({ "person": "A", "kind": "text", "label": "Work", "order": 1 }),
+        json!({ "person": "A", "kind": "text", "label": "Family", "order": 2, "text": "a\nb" }),
+    ];
+    for (n, row) in rows.iter().enumerate() {
+        pc.record("bombers/person-row", &format!("row {n}"), row);
+    }
+    pc.record(
+        "bombers/tie",
+        "t",
+        &json!({ "a": "A", "b": "M", "label": "Friend" }),
+    );
+    let folder = pc.old().join("people/a-1");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("page.md"), "Met at school\n\n- likes rain\n").unwrap();
+
+    // The user has written about her in `tatl` before.
+    fs::create_dir_all(pc.notes().parent().unwrap()).unwrap();
+    let mut things = Things::open(&pc.notes()).unwrap();
+    let wrote = things.change(SystemTime::now(), |turn| {
+        let anna = turn.section(&["anna"])?;
+        turn.add(last(Some(anna)), &Set::text("Met at school").said(), None)?;
+        let about = Set::default().put("nickname", "Annie").said();
+        turn.add(last(Some(anna)), &about, None)?;
+        let likes = turn.section(&["anna", "favorites"])?;
+        turn.add(last(Some(likes)), &Set::text("tea").said(), None)?;
+        Ok::<_, termina_core::Error>(())
+    });
+    wrote.unwrap();
+    drop(things);
+
+    let report = pc.brings();
+    assert_eq!(count(&report, "people"), (2, 2, 0, 0));
+    assert_eq!(count(&report, "lists and lines about people"), (2, 2, 0, 0));
+    assert_eq!(count(&report, "pages about people"), (1, 1, 0, 0));
+    assert_eq!(count(&report, "pictures of people"), (1, 0, 0, 1));
+    assert_eq!(count(&report, "ties between people"), (1, 0, 0, 1));
+    let lines = |pc: &Pc, path: &[&str]| {
+        pc.sees(|book| {
+            let id = book.things.section_id(path)?.unwrap();
+            let inside = book.things.under(Some(id), false)?.into_iter();
+            let lines = inside.filter_map(|one| match &one.is {
+                Found::Piece(said) => Some(Set::of(said).line()),
+                _ => None,
+            });
+            Ok(lines.collect::<Vec<_>>())
+        })
+    };
+    let right = [
+        "Met at school",
+        "nickname Annie",
+        "birthday 1990-02-03  relationship Friend",
+        "- likes rain",
+    ];
+    assert_eq!(lines(&pc, &["Anna"]), right);
+    assert_eq!(lines(&pc, &["Anna", "Favorites"]), ["tea", "snow"]);
+    assert_eq!(lines(&pc, &["Anna", "Family"]), ["a\nb"]);
+    let has = |path: &[&str]| pc.sees(|book| Ok(book.things.section_id(path)?.is_some()));
+    assert!(!has(&["Anna", "Work"]), "there was nothing in it");
+    assert!(has(&["Notebook", "Money"]) && !has(&["Money"]));
+
+    assert_eq!(count(&pc.brings(), "people"), (2, 0, 2, 0));
+    assert_eq!(lines(&pc, &["Anna"]), right);
+}
+
+#[test]
 fn a_drawing_becomes_a_page_that_is_drawn_on() {
     let pc = Pc::new();
     let ops = json!([

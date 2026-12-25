@@ -14,7 +14,7 @@ use crate::notes::set::Set;
 
 pub const NOTES: &str = "notes";
 /// For a page whose name is where a part keeps its things.
-const APART: &str = "Notebook";
+pub const APART: &str = "Notebook";
 /// Deeper than this is a folder that leads back to itself.
 const DEEPEST: usize = 32;
 
@@ -193,7 +193,7 @@ fn fence(line: &str) -> Option<(char, usize)> {
 
 /// A page is made of these, in order: a heading, a paragraph, a line of a list, a table, a quote
 /// or some code. No line is lost but for the empty ones between them.
-fn blocks(text: &str) -> Vec<String> {
+pub fn blocks(text: &str) -> Vec<String> {
     let mut blocks: Vec<(Kind, String)> = Vec::new();
     let mut open = false;
     for line in text.lines() {

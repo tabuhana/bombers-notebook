@@ -47,6 +47,7 @@ pub enum Is {
         is_counted: bool,
     },
     Page(super::pages::Page),
+    Person(super::people::Person),
     /// It isn't in the notes, and is only counted with them.
     Setting,
 }
@@ -82,14 +83,14 @@ impl Over {
 
 /// Here a name is all there is, so no two may have the same one.
 #[derive(Default)]
-struct Called {
+pub struct Called {
     by_id: BTreeMap<String, String>,
     taken: BTreeSet<String>,
 }
 
 impl Called {
     /// Of all that are there, and then of what is gone, which can still be spoken of.
-    fn of(app: &App, kind: &str) -> Self {
+    pub fn of(app: &App, kind: &str) -> Self {
         let mut called = Self::default();
         for row in app.there(kind) {
             if let Some(name) = row.text("name").or_else(|| row.text("emoji")) {
@@ -114,7 +115,7 @@ impl Called {
         self.by_id.insert(id.into(), mine);
     }
 
-    fn get(&self, id: Option<&str>) -> Option<String> {
+    pub fn get(&self, id: Option<&str>) -> Option<String> {
         self.by_id.get(id?).cloned()
     }
 }
@@ -128,7 +129,6 @@ pub fn all(old: &Old, today: Date) -> Over {
     of_food(old.app("food"), &mut over);
     of_workouts(old.app("workout"), &mut over);
     of_money(old.app("money"), &mut over);
-    of_the_rest(old, &mut over);
     over
 }
 
@@ -898,13 +898,5 @@ pub fn of_drawings(app: &App, over: &mut Over) {
             }
             Err(why) => over.not(drawings::DRAWINGS, why),
         }
-    }
-}
-
-/// What nobody has said a place for yet.
-fn of_the_rest(old: &Old, over: &mut Over) {
-    const PEOPLE: &str = "people have no part of their own yet";
-    for _ in old.app(ITSELF).there("person") {
-        over.not("people", PEOPLE);
     }
 }

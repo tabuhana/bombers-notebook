@@ -151,6 +151,8 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   twice, also when the user threw it away here. The notes are copied once, the first time (`before-old-bombers.db`), and undo stops there. Each thing is read
   back, and one that isn't what it was doesn't come. What didn't come is counted with why, never in the user's words.
 - An app of the old Bombers that has a `carry` record keeps everything in the records, and its file is only from before.
+- A person of the old Bombers becomes a section at the top, or goes into the one the user has already. The list of what
+  is over is what says that a section is a person; nothing in Termina does.
 - A drawing is what was done, in turn. An eraser and a fill only know what was drawn before them, never the text.
 - When a game was last played is known from its sound, which is there for as long as it is open.
 - Every point of the rain map counts as a question to Open-Meteo, which gives 600 a minute for free and only to programs

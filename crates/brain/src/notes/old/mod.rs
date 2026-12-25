@@ -11,6 +11,7 @@ mod files;
 mod kept;
 mod pages;
 mod parts;
+mod people;
 #[cfg(test)]
 mod tests;
 
@@ -178,6 +179,8 @@ pub fn bring(
     let mut over = parts::all(&kept, today);
     pages::all(&old.join("notebook"), &mut over);
     parts::of_drawings(kept.app("scratch-pad"), &mut over);
+    // After the notes, which only go where nothing is yet.
+    people::all(&old.join("people"), &kept, &mut over);
     let chosen = chosen::all(&kept, here, &mut over);
 
     let mut report = Report::default();
@@ -451,6 +454,7 @@ impl Bring {
                 self.tick(turn, habit, *day, *count, *is_counted)?
             }
             Is::Page(page) => page_of(turn, page)?,
+            Is::Person(person) => people::person_of(turn, person)?,
             Is::Setting => return Ok(None),
         };
         for key in &item.keys {
