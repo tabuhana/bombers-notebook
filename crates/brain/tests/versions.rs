@@ -6,14 +6,17 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use shared::{Ask, Do, Heard, Home, Line, Look, SPEAKS, State, Talk, Tell, VERSION, take_over};
-use tempfile::TempDir;
 use tokio::runtime::Runtime;
+
+mod folder;
+
+use folder::Folder;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_bombers");
 const WAIT: Duration = Duration::from_secs(20);
 
-fn folder() -> (TempDir, Home) {
-    let folder = tempfile::tempdir().unwrap();
+fn folder() -> (Folder, Home) {
+    let folder = Folder::new();
     std::fs::write(folder.path().join("settings.toml"), "background = 'off'").unwrap();
     let home = Home::new(folder.path().into()).unwrap();
     (folder, home)

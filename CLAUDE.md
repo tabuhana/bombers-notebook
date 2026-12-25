@@ -69,6 +69,7 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - A window that is started by itself starts the brain too. They talk over a local pipe, one JSON message to a line.
 - With `background` on, the brain stays on with its icon by the clock. With it off there is no icon, and it leaves
   10 seconds after the last one hung up, whatever else happens. A test turns it off first, or it leaves brains and icons behind.
+  It only thinks about that when something happens, so whatever keeps it on has to wake it when it ends, as the window does.
 - Quitting tells everyone `Quit`. The windows close, the brain waits up to 5 seconds for them, and nobody who
   heard it starts the brain again.
 - Starting with Windows is off until the user turns it on. Only the usual folder can: a test never gets to Windows.
@@ -194,6 +195,7 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - Every piece has a test, in a folder of its own. A correction from the user becomes a check.
 - Nothing in a theme is ever run.
 - Tests never talk to a real AI, and take what they put in Windows' password store out again.
+- A test that starts programs does it in a `Folder`, which ends them when the test fails.
 - Tests make no sound, and change none of Windows' own. The one that takes the PC's play key for a moment is run
   by hand: `cargo test -p bombers-brain --lib -- --ignored`.
 - What is on the list, and which keys there are, is settled with the user.

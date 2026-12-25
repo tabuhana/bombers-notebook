@@ -110,6 +110,8 @@ async fn on(
                 room.settle();
             }
             Some(_) = talks.join_next() => {}
+            // Then nobody may need it any more.
+            () = room.window_stops() => {}
             () = sleep(rings.unwrap_or_default()), if rings.is_some() => room.settle(),
             () = sleep_until(quits.unwrap_or_else(Instant::now)), if quits.is_some() => break,
             () = sleep_until(alone.unwrap_or_else(Instant::now)), if alone.is_some() => break,

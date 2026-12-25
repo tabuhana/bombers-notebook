@@ -11,7 +11,11 @@ use std::time::{Duration, Instant};
 use bombers_brain::store::Store;
 use shared::see::{See, Seen};
 use shared::{Ask, Do, FOLDER, Home, NewAi, Question, Secret, Speaker, State, Tell, Turn};
-use tempfile::TempDir;
+
+#[path = "../folder/mod.rs"]
+mod folder;
+
+use folder::Folder;
 
 pub const WAIT: Duration = Duration::from_secs(20);
 pub const KEY: &str = "pretend-key-73519";
@@ -19,14 +23,14 @@ pub const SECRET_WORDS: &str = "what the user asked";
 
 /// Bombers as it is installed, with a folder of its own.
 pub struct Pc {
-    folder: TempDir,
+    folder: Folder,
     pub connected: Vec<&'static str>,
 }
 
 impl Pc {
     pub fn new() -> Self {
         let pc = Self {
-            folder: tempfile::tempdir().unwrap(),
+            folder: Folder::new(),
             connected: vec!["home", "other", "wrong"],
         };
         std::fs::write(pc.file("settings.toml"), "background = 'off'").unwrap();

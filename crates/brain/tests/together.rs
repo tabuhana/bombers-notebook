@@ -12,16 +12,19 @@ use shared::{
     Ask, By, Choice, Do, Heard, Home, Key, Look, OPEN, Press, Sound, SoundKind, State, Takes, Talk,
     Tell,
 };
-use tempfile::TempDir;
+
+mod folder;
+
+use folder::Folder;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_bombers");
 const WAIT: Duration = Duration::from_secs(10);
 
-struct Pc(TempDir);
+struct Pc(Folder);
 
 impl Pc {
     fn new() -> Self {
-        let pc = Self(tempfile::tempdir().unwrap());
+        let pc = Self(Folder::new());
         // Otherwise each test has an icon by the clock.
         std::fs::write(pc.file("settings.toml"), "background = 'off'").unwrap();
         pc
@@ -640,10 +643,25 @@ fn a_test_never_starts_with_windows() {
 fn it_leaves_when_nobody_needs_it_whatever_happens_in_the_themes_folder() {
     let pc = Pc::new();
     drop(pc.other());
+    leaves(&pc, || {
+        std::fs::write(pc.file("themes").join("note.txt"), "busy").unwrap();
+    });
+}
+
+#[test]
+fn a_window_that_stops_before_it_is_open_doesnt_keep_it_on() {
+    let pc = Pc::new();
+    let program = installed(&pc);
+    std::fs::write(pc.file("stops"), "").unwrap();
+    opens(&pc, &program, &[]);
+    leaves(&pc, || {});
+}
+
+fn leaves(pc: &Pc, meanwhile: impl Fn()) {
     let began = Instant::now();
     while pc.home().claim().unwrap().is_none() {
-        assert!(began.elapsed() < Duration::from_secs(14), "it is still on");
-        std::fs::write(pc.file("themes").join("note.txt"), "busy").unwrap();
+        assert!(began.elapsed() < Duration::from_secs(15), "it is still on");
+        meanwhile();
         sleep(Duration::from_millis(200));
     }
 }

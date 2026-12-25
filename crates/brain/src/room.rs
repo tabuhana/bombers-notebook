@@ -2,8 +2,8 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::future::pending;
 use std::path::{Path, PathBuf};
-use std::process::Child;
 
 use anyhow::{Context, Result};
 use jiff::Timestamp;
@@ -13,6 +13,7 @@ use shared::{
     Ask, By, Choice, Chosen, Do, EVERYTHING, GAMES, Home, Key, Locking, Look, Mixer, NewAi, OPEN,
     Press, Question, SAME, SPEAKS, Secret, Sound, State, Tell, Theme, Thing, VERSION, Wrong,
 };
+use tokio::process::Child;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::answers::{Answers, Found};
@@ -294,6 +295,15 @@ impl Room {
         window.is_some_and(|window| matches!(window.try_wait(), Ok(None)))
     }
 
+    /// When the window that was coming has stopped. Without one, never.
+    pub async fn window_stops(&mut self) {
+        match &mut self.window {
+            Some(window) => drop(window.wait().await),
+            None => pending().await,
+        }
+        self.window = None;
+    }
+
     fn show(&mut self) -> Trouble {
         if let Some(look) = self.in_use {
             self.tell(look, Tell::Show);
@@ -316,7 +326,7 @@ impl Room {
         self.player.pause();
         // It would only start the brain again.
         if let Some(mut coming) = self.window.take() {
-            let _ = coming.kill();
+            let _ = coming.start_kill();
         }
         self.tell_all(|_| Tell::Quit);
     }

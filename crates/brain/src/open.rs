@@ -1,10 +1,11 @@
 //! What happens when the user opens Bombers, or Windows does.
 
-use std::process::{Child, Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use shared::{Ask, FOLDER, Home, Tell, connect, take_over};
+use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
 use crate::{desktop, settings};
@@ -59,7 +60,6 @@ fn ask(home: &Home, is_with_windows: bool) -> Result<ExitCode> {
 
 /// Starts the look.
 pub fn look(home: &Home) -> Result<Child> {
-    use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let program = std::env::current_exe()?.with_file_name(LOOK);
