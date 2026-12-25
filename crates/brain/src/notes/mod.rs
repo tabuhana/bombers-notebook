@@ -6,8 +6,8 @@ mod calendar;
 mod fitness;
 mod habits;
 mod meant;
-mod moods;
 mod money;
+mod moods;
 mod pages;
 mod repeat;
 mod set;
@@ -184,7 +184,10 @@ impl Shelf {
 
     fn open(&mut self) -> Result<&mut Things, Trouble> {
         if self.open.is_none() {
-            let file = self.file.as_ref().ok_or("This PC has no folder for the notes")?;
+            let file = self
+                .file
+                .as_ref()
+                .ok_or("This PC has no folder for the notes")?;
             if let Some(folder) = file.parent() {
                 let made = std::fs::create_dir_all(folder);
                 made.map_err(|why| format!("The folder for the notes couldn't be made: {why}"))?;
@@ -221,7 +224,12 @@ impl Shelf {
 
     fn take_back(&mut self, again: bool) -> Result<(), Trouble> {
         // Nobody can tell yet what it was about.
-        let parts = [parts::NOTEBOOK, parts::CALENDAR, parts::FITNESS, parts::HABITS];
+        let parts = [
+            parts::NOTEBOOK,
+            parts::CALENDAR,
+            parts::FITNESS,
+            parts::HABITS,
+        ];
         let parts = parts.into_iter().chain([MOODS, parts::MONEY, CLOCK]);
         if parts.into_iter().any(|part| !self.lock.shows(part)) {
             return Err("Open what is locked first. It could be something in there".into());
@@ -307,7 +315,10 @@ fn calendar_of(book: &Book, days: &RangeInclusive<Date>) -> Result<Calendar, Tro
     // Without a day it is only a note, and it is in the notebook.
     for path in [&["calendar", "events"], &["calendar", "repeating"]] {
         let all = book.all_in::<Event>(path, 2)?.0;
-        events.extend(all.iter().flat_map(|one| calendar::on(&one.id, &one.is, days)));
+        events.extend(
+            all.iter()
+                .flat_map(|one| calendar::on(&one.id, &one.is, days)),
+        );
     }
     events.sort_by(|a, b| (a.day, a.is.time, &a.is.name).cmp(&(b.day, b.is.time, &b.is.name)));
     let mut todos: Vec<Kept<Todo>> = book.all()?;

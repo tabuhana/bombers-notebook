@@ -197,12 +197,7 @@ mod tests {
             "ctrl-c",
             "ctrl-shift-left",
         ];
-        let windows = [
-            "alt-tab",
-            "alt-f4",
-            "ctrl-escape",
-            "ctrl-alt-delete",
-        ];
+        let windows = ["alt-tab", "alt-f4", "ctrl-escape", "ctrl-alt-delete"];
         let not_keys = ["alt-", "alt-weather", "f99", ""];
         for said in [&typing[..], &windows, &not_keys].concat() {
             assert!(said.parse::<Key>().is_err(), "{said}");

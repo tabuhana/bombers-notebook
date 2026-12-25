@@ -7,7 +7,9 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use shared::Home;
-use shared::parts::{CLOCK, Clock as Seen, Focus, Kept, Notice, Place, Reminder, Runs, Timer, Timing};
+use shared::parts::{
+    CLOCK, Clock as Seen, Focus, Kept, Notice, Place, Reminder, Runs, Timer, Timing,
+};
 
 use crate::notes::times;
 
@@ -153,7 +155,11 @@ impl Clock {
             let Some(end) = end(timer.runs).filter(|end| *end <= now) else {
                 return true;
             };
-            let name = if timer.name.is_empty() { "The timer" } else { &timer.name };
+            let name = if timer.name.is_empty() {
+                "The timer"
+            } else {
+                &timer.name
+            };
             due.push(notice(format!("{name} is done"), end));
             false
         });
@@ -185,7 +191,12 @@ impl Clock {
             let is_long = focus.done % TILL_LONG == 0;
             focus.long = if is_long { lengths.long } else { lengths.short };
             focus.runs = Runs::Until(after(now, focus.long));
-            if is_long { "Time for a long break" } else { "Time for a break" }.into()
+            if is_long {
+                "Time for a long break"
+            } else {
+                "Time for a break"
+            }
+            .into()
         } else {
             focus.long = lengths.focus;
             focus.runs = Runs::Left(focus.long);
@@ -260,7 +271,14 @@ impl Clock {
     /// One key for both.
     pub fn focus_or_pause(&mut self, now: Timestamp) -> Option<String> {
         let runs = self.kept.focus.as_ref().and_then(|focus| end(focus.runs));
-        self.does(if runs.is_some() { Timing::PauseFocus } else { Timing::Focus }, now)
+        self.does(
+            if runs.is_some() {
+                Timing::PauseFocus
+            } else {
+                Timing::Focus
+            },
+            now,
+        )
     }
 
     fn timer(&mut self, id: &str) -> Option<&mut Timer> {
@@ -312,9 +330,15 @@ mod tests {
         };
         assert_eq!(clock.does(tea, now), None);
         assert_eq!(clock.next(now), Some(after(now, 180)));
-        assert_eq!(clock.does(Timing::Pause { id: "1".into() }, after(now, 60)), None);
+        assert_eq!(
+            clock.does(Timing::Pause { id: "1".into() }, after(now, 60)),
+            None
+        );
         assert!(!clock.is_running() && clock.due(after(now, 900)).is_empty());
-        assert_eq!(clock.does(Timing::Resume { id: "1".into() }, after(now, 900)), None);
+        assert_eq!(
+            clock.does(Timing::Resume { id: "1".into() }, after(now, 900)),
+            None
+        );
         drop(clock);
         // Also when Bombers was off when it ended.
         let home = Home::new(folder.path().into()).unwrap();

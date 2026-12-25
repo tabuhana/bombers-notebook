@@ -101,14 +101,26 @@ fn weekday(word: &str) -> Option<Weekday> {
     let is_short = |day: &str| {
         word.len() >= 3 && day.starts_with(word) && !["sun", "sat", "wed"].contains(&word)
     };
-    let found = DAYS.into_iter().find(|(day, _)| *day == word || is_short(day));
+    let found = DAYS
+        .into_iter()
+        .find(|(day, _)| *day == word || is_short(day));
     found.map(|(_, day)| day)
 }
 
 fn month(word: &str) -> Option<i8> {
     const MONTHS: [&str; 12] = [
-        "january", "february", "march", "april", "may", "june", "july", "august", "september",
-        "october", "november", "december",
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
     ];
     let is = |month: &&str| word.len() >= 3 && month.starts_with(word);
     let at = MONTHS.iter().position(|month| is(&month))?;
@@ -148,7 +160,9 @@ fn next(day: Weekday, today: Date) -> Option<Date> {
 
 /// The one that comes, this year or the next.
 fn day_of(month: i8, day: i8, today: Date) -> Option<Date> {
-    let this = Date::new(today.year(), month, day).ok().filter(|day| *day >= today);
+    let this = Date::new(today.year(), month, day)
+        .ok()
+        .filter(|day| *day >= today);
     this.or_else(|| Date::new(today.year() + 1, month, day).ok())
 }
 
@@ -179,7 +193,9 @@ impl When {
         if ["on", "at", "from", "by"].contains(&first.as_str()) && words.len() > 1 {
             if first == "at" && self.time.is_none() {
                 let hour = second.as_deref().and_then(super::set::time);
-                if let Some(time) = hour.filter(|_| second.as_deref().is_some_and(|w| !w.contains('.'))) {
+                if let Some(time) =
+                    hour.filter(|_| second.as_deref().is_some_and(|w| !w.contains('.')))
+                {
                     self.time = Some(time);
                     return 2;
                 }
@@ -204,16 +220,27 @@ impl When {
                 self.every = Some(every);
                 return taken;
             }
-            let named = second.as_deref().and_then(weekday).filter(|_| first == "every");
+            let named = second
+                .as_deref()
+                .and_then(weekday)
+                .filter(|_| first == "every");
             if let Some(day) = named {
                 self.every = Some(Every::Week);
-                self.day = if today.weekday() == day { Some(today) } else { next(day, today) };
+                self.day = if today.weekday() == day {
+                    Some(today)
+                } else {
+                    next(day, today)
+                };
                 return 2;
             }
         }
         if self.day.is_none() {
             let is_next = first == "next";
-            let named = if is_next { second.as_deref() } else { Some(first.as_str()) };
+            let named = if is_next {
+                second.as_deref()
+            } else {
+                Some(first.as_str())
+            };
             let day = match first.as_str() {
                 "today" | "tonight" => Some((today, 1)),
                 "tomorrow" => after(1).map(|day| (day, 1)),
@@ -295,12 +322,19 @@ pub fn meant(line: &str, known: &Known, now: DateTime) -> Vec<Meant> {
     // Only those that fit are tried, and the surest comes first.
     let tries: [fn(&str, &When, &Known, DateTime) -> Option<Meant>; 8] =
         [reminder, todo, habit, mood, weight, lifted, eaten, paid];
-    all.extend(tries.iter().filter_map(|this| this(line, &when, known, now)));
+    all.extend(
+        tries
+            .iter()
+            .filter_map(|this| this(line, &when, known, now)),
+    );
     let has_when = when.day.is_some() || when.time.is_some() || when.every.is_some();
     if known.has(CALENDAR) {
         let event = event(&when, now).filter(|_| has_when);
         all.extend(event);
-        if !all.iter().any(|one| matches!(one.writes[..], [Write::New(Piece::Todo(_))])) {
+        if !all
+            .iter()
+            .any(|one| matches!(one.writes[..], [Write::New(Piece::Todo(_))]))
+        {
             all.extend(to_do(&when, line));
         }
     }
@@ -319,14 +353,24 @@ fn starts<'a>(line: &'a str, with: &[&str]) -> Option<&'a str> {
 }
 
 fn reminder(line: &str, _: &When, known: &Known, now: DateTime) -> Option<Meant> {
-    const STARTS: &[&str] = &["remind me to", "remind me of", "remind me", "reminder", "remind"];
+    const STARTS: &[&str] = &[
+        "remind me to",
+        "remind me of",
+        "remind me",
+        "reminder",
+        "remind",
+    ];
     let line = starts(line, STARTS).filter(|_| known.has(CLOCK))?;
     let mut when = When::read(line, now);
     let time = *when.time.get_or_insert(MORNING);
     // Today, unless that has been.
     let is_over = time <= now.time();
     let day = when.day.or_else(|| {
-        if is_over { now.date().tomorrow().ok() } else { Some(now.date()) }
+        if is_over {
+            now.date().tomorrow().ok()
+        } else {
+            Some(now.date())
+        }
     })?;
     let name = Some(when.name()).filter(|name| !name.is_empty())?;
     Some(one(
@@ -376,7 +420,11 @@ fn habit(_: &str, when: &When, known: &Known, now: DateTime) -> Option<Meant> {
             (count, is(before)?)
         }
     };
-    let says = if count == 1.0 { format!("{name}: done") } else { format!("{name}: {count}") };
+    let says = if count == 1.0 {
+        format!("{name}: done")
+    } else {
+        format!("{name}: {count}")
+    };
     Some(Meant {
         says,
         writes: vec![Write::Tick {
@@ -394,7 +442,9 @@ fn mood(_: &str, when: &When, known: &Known, now: DateTime) -> Option<Meant> {
     let words = words.filter(|word| !skipped.contains(&word.to_lowercase().as_str()));
     let mood = |word: &str| {
         let mut moods = known.moods.iter();
-        moods.find(|mood| is_same(&mood.is.name, word)).map(|mood| mood.is.name.clone())
+        moods
+            .find(|mood| is_same(&mood.is.name, word))
+            .map(|mood| mood.is.name.clone())
     };
     let moods: Vec<String> = words.map(mood).collect::<Option<_>>()?;
     if moods.is_empty() || day > now.date() {
@@ -434,8 +484,12 @@ fn weight(_: &str, when: &When, known: &Known, now: DateTime) -> Option<Meant> {
     let name = before.join(" ").to_lowercase();
     let is_it = ["weight", "i weigh", "my weight"].contains(&name.as_str());
     let day = when.day.unwrap_or(now.date());
-    (is_it && known.has(FITNESS) && weight > 0.0 && day <= now.date())
-        .then(|| one(format!("Weight: {weight}"), Piece::Weight(Weight { day, weight })))
+    (is_it && known.has(FITNESS) && weight > 0.0 && day <= now.date()).then(|| {
+        one(
+            format!("Weight: {weight}"),
+            Piece::Weight(Weight { day, weight }),
+        )
+    })
 }
 
 fn lifted(_: &str, when: &When, known: &Known, now: DateTime) -> Option<Meant> {
@@ -484,7 +538,10 @@ fn meal(now: Time) -> Meal {
 fn eaten(_: &str, when: &When, known: &Known, now: DateTime) -> Option<Meant> {
     let find = |words: &[String]| {
         let name = words.join(" ");
-        known.foods.iter().find(|food| is_same(&food.is.name, &name))
+        known
+            .foods
+            .iter()
+            .find(|food| is_same(&food.is.name, &name))
     };
     let (servings, food) = match find(&when.rest) {
         Some(food) => (1.0, food),
@@ -565,9 +622,9 @@ fn paid(_: &str, when: &When, known: &Known, now: DateTime) -> Option<Meant> {
 fn event(when: &When, now: DateTime) -> Option<Meant> {
     let name = Some(when.name()).filter(|name| !name.is_empty())?;
     let is_over = when.time.is_some_and(|time| time <= now.time());
-    let day = when.day.or_else(|| {
-        now.date().checked_add(i64::from(is_over).days()).ok()
-    })?;
+    let day = when
+        .day
+        .or_else(|| now.date().checked_add(i64::from(is_over).days()).ok())?;
     Some(one(
         when.says(day),
         Piece::Event(Event {
@@ -625,7 +682,10 @@ mod tests {
 
     fn known() -> Known {
         Known {
-            habits: vec![("h1".into(), "Water".into()), ("h2".into(), "Read a book".into())],
+            habits: vec![
+                ("h1".into(), "Water".into()),
+                ("h2".into(), "Read a book".into()),
+            ],
             moods: moods::first(),
             foods: vec![Kept {
                 id: "f".into(),
@@ -653,13 +713,43 @@ mod tests {
     #[test]
     fn a_day_and_a_time_make_it_an_event() {
         for (line, name, day, at, every) in [
-            ("dentist friday 14:30", "dentist", date(2026, 1, 9), Some(time(14, 30, 0, 0)), None),
-            ("Lunch with Anna tomorrow at 1pm", "Lunch with Anna", date(2026, 1, 7), Some(time(13, 0, 0, 0)), None),
+            (
+                "dentist friday 14:30",
+                "dentist",
+                date(2026, 1, 9),
+                Some(time(14, 30, 0, 0)),
+                None,
+            ),
+            (
+                "Lunch with Anna tomorrow at 1pm",
+                "Lunch with Anna",
+                date(2026, 1, 7),
+                Some(time(13, 0, 0, 0)),
+                None,
+            ),
             ("party 5 jan", "party", date(2027, 1, 5), None, None),
             ("trip on March 3rd", "trip", date(2026, 3, 3), None, None),
-            ("gym every monday 18:00", "gym", date(2026, 1, 12), Some(time(18, 0, 0, 0)), Some(Every::Week)),
-            ("standup 9:00", "standup", date(2026, 1, 7), Some(time(9, 0, 0, 0)), None),
-            ("call at 15", "call", date(2026, 1, 6), Some(time(15, 0, 0, 0)), None),
+            (
+                "gym every monday 18:00",
+                "gym",
+                date(2026, 1, 12),
+                Some(time(18, 0, 0, 0)),
+                Some(Every::Week),
+            ),
+            (
+                "standup 9:00",
+                "standup",
+                date(2026, 1, 7),
+                Some(time(9, 0, 0, 0)),
+                None,
+            ),
+            (
+                "call at 15",
+                "call",
+                date(2026, 1, 6),
+                Some(time(15, 0, 0, 0)),
+                None,
+            ),
             ("exam 2026-02-01", "exam", date(2026, 2, 1), None, None),
         ] {
             let all = first(line);
@@ -673,7 +763,9 @@ mod tests {
 
     #[test]
     fn each_part_knows_its_own() {
-        assert!(matches!(&first("water 3")[..], [Write::Tick { habit, count: Some(3.0), .. }] if habit == "h1"));
+        assert!(
+            matches!(&first("water 3")[..], [Write::Tick { habit, count: Some(3.0), .. }] if habit == "h1")
+        );
         assert!(matches!(&first("read a book")[..], [Write::Tick { habit, .. }] if habit == "h2"));
         assert!(matches!(&first("feeling calm and tired")[..],
             [Write::New(Piece::Felt(felt))] if felt.moods == ["Calm", "Tired"]));
@@ -698,7 +790,10 @@ mod tests {
         let all = meant("buy milk and eggs", &known(), NOW);
         assert_eq!(all.len(), 2);
         assert!(matches!(&all[0].writes[..], [Write::New(Piece::Todo(_))]));
-        assert!(matches!(&all[1].writes[..], [Write::Note(Note::Block { .. })]));
+        assert!(matches!(
+            &all[1].writes[..],
+            [Write::Note(Note::Block { .. })]
+        ));
         assert!(meant("  ", &known(), NOW).is_empty());
         let locked = Known {
             shows: vec![NOTEBOOK],
@@ -707,6 +802,9 @@ mod tests {
         };
         let all = meant("calm friday 14:30", &locked, NOW);
         assert_eq!(all.len(), 1);
-        assert!(matches!(&all[0].writes[..], [Write::Note(Note::NewPage { .. }), _]));
+        assert!(matches!(
+            &all[0].writes[..],
+            [Write::Note(Note::NewPage { .. }), _]
+        ));
     }
 }

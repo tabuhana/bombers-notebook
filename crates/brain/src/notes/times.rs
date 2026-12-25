@@ -42,7 +42,9 @@ impl Keeps for Place {
     }
 
     fn write(&self, _: u8) -> (Set, Option<Date>) {
-        let set = Set::default().put("name", &self.name).put("zone", &self.zone);
+        let set = Set::default()
+            .put("name", &self.name)
+            .put("zone", &self.zone);
         (set, None)
     }
 }
@@ -53,7 +55,12 @@ pub fn is_zone(zone: &str) -> bool {
 
 /// When it rings, after one time and up to another. An hour that a change of the clocks leaves
 /// out is the one after it.
-fn rings(reminder: &Reminder, after: Timestamp, until: Timestamp, zone: &TimeZone) -> Vec<Timestamp> {
+fn rings(
+    reminder: &Reminder,
+    after: Timestamp,
+    until: Timestamp,
+    zone: &TimeZone,
+) -> Vec<Timestamp> {
     // A day more on both sides, since a day somewhere else is another one here.
     let from = zone.to_datetime(after).date();
     let from = from.checked_sub(1.day()).unwrap_or(from);
@@ -94,7 +101,9 @@ pub fn next(reminders: &[Kept<Reminder>], after: Timestamp, zone: &TimeZone) -> 
             None => Some(is.day),
         };
         while let Some(on) = day {
-            let on_time = zone.to_ambiguous_zoned(on.to_datetime(is.time)).compatible();
+            let on_time = zone
+                .to_ambiguous_zoned(on.to_datetime(is.time))
+                .compatible();
             let at = on_time.ok()?.timestamp();
             if at > after {
                 return Some(at);
@@ -138,7 +147,10 @@ mod tests {
             reminder(date(2026, 1, 4), "09:00", None),
         ];
         let rang = rang(&all, at(1, 19), at(5, 12), &zone);
-        let right = [(at(4, 9), "at 09:00".to_owned()), (at(4, 18), "at 18:00".to_owned())];
+        let right = [
+            (at(4, 9), "at 09:00".to_owned()),
+            (at(4, 18), "at 18:00".to_owned()),
+        ];
         assert_eq!(rang, right);
         assert_eq!(next(&all, at(3, 18), &zone), Some(at(4, 9)));
         assert_eq!(next(&all, at(4, 18), &zone), Some(at(5, 18)));
@@ -151,7 +163,10 @@ mod tests {
         // In Berlin there was no 2:30 that night.
         let zone = TimeZone::get("Europe/Berlin").unwrap();
         let all = [reminder(date(2026, 3, 29), "02:30", None)];
-        let before = date(2026, 3, 29).at(0, 0, 0, 0).to_zoned(zone.clone()).unwrap();
+        let before = date(2026, 3, 29)
+            .at(0, 0, 0, 0)
+            .to_zoned(zone.clone())
+            .unwrap();
         let next = next(&all, before.timestamp(), &zone).unwrap();
         assert_eq!(zone.to_datetime(next).hour(), 3);
     }

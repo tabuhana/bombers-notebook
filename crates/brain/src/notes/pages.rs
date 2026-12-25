@@ -3,9 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
-use shared::parts::{
-    self, Block, BlockIs, Line, LinkedFrom, Note, Page, PageLine, Pages, Stroke,
-};
+use shared::parts::{self, Block, BlockIs, Line, LinkedFrom, Note, Page, PageLine, Pages, Stroke};
 use termina_core::{Found, Id, Is, Order, Said, Section, Spot, Turn, Undated, handle};
 
 use super::book::{Book, Trouble, Write, part_of};
@@ -78,8 +76,12 @@ fn links(text: &str) -> Vec<Range<usize>> {
             break;
         };
         // In `[[a [[b]]` the last one counts.
-        let open = text[open..close].rfind("[[").map_or(open, |at| open + at + 2);
-        let name = text[open..close].find(['|', '#']).map_or(close, |at| open + at);
+        let open = text[open..close]
+            .rfind("[[")
+            .map_or(open, |at| open + at + 2);
+        let name = text[open..close]
+            .find(['|', '#'])
+            .map_or(close, |at| open + at);
         if !text[open..name].trim().is_empty() && !text[open..close].contains('\n') {
             found.push(open..name);
         }
@@ -101,7 +103,9 @@ pub fn pages(book: &Book) -> Result<Pages, Trouble> {
     let mut icons: BTreeMap<Vec<String>, String> = BTreeMap::new();
     let mut leads: BTreeMap<Vec<String>, BTreeSet<Id>> = BTreeMap::new();
     let written = |at| book.day_of(at);
-    let all = book.things.between(None, book.ever(), Undated::DayWritten(&written))?;
+    let all = book
+        .things
+        .between(None, book.ever(), Undated::DayWritten(&written))?;
     for piece in all {
         let Is::Piece(said) = &piece.is else {
             continue;
@@ -131,7 +135,9 @@ pub fn pages(book: &Book) -> Result<Pages, Trouble> {
             }
             let mut to = leads.get(&key(&path)).cloned().unwrap_or_default();
             to.extend(&section.linked);
-            let seen = to.into_iter().filter(|id| *id != section.id && is_seen(book, &index, *id));
+            let seen = to
+                .into_iter()
+                .filter(|id| *id != section.id && is_seen(book, &index, *id));
             pages.push(PageLine {
                 id: section.id.to_string(),
                 icon: icons.get(&key(&path)).cloned(),
@@ -166,7 +172,12 @@ pub fn page(book: &Book, id: &str) -> Result<Option<Page>, Trouble> {
     };
     book.may(id)?;
     let index = Index::of(book)?;
-    let place = book.things.places(id)?.into_iter().next().unwrap_or_default();
+    let place = book
+        .things
+        .places(id)?
+        .into_iter()
+        .next()
+        .unwrap_or_default();
     let inside = book.things.under(Some(id), false)?;
     let look = look_in(&inside);
     let mut page = Page {
@@ -279,7 +290,9 @@ pub fn found(book: &Book, words: &str) -> Result<Vec<Line>, Trouble> {
             id: found.id.to_string(),
             page: page.map(|page| page.to_string()),
             path,
-            day: found.date.or_else(|| Some(book.day_of(found.id.datetime()))),
+            day: found
+                .date
+                .or_else(|| Some(book.day_of(found.id.datetime()))),
             text,
         });
         if lines.len() == FOUND {
@@ -382,7 +395,11 @@ fn text_of(text: &str) -> Result<Said, Trouble> {
 }
 
 fn spot(write: &Write, turn: &Turn, at: &parts::Spot) -> Result<Spot, Trouble> {
-    let above = at.page.as_ref().map(|page| write.id(turn, page)).transpose()?;
+    let above = at
+        .page
+        .as_ref()
+        .map(|page| write.id(turn, page))
+        .transpose()?;
     if let Some(page) = above {
         write.may(turn, page)?;
     }
@@ -448,7 +465,9 @@ fn lines(bytes: &[u8]) -> Result<Vec<&str>, Trouble> {
 
 fn strokes(bytes: &[u8]) -> Result<Vec<Stroke>, Trouble> {
     let lines = lines(bytes)?.into_iter();
-    Ok(lines.filter_map(|line| serde_json::from_str(line).ok()).collect())
+    Ok(lines
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect())
 }
 
 /// Steps finer than anybody sees would only make it longer.
@@ -508,9 +527,15 @@ mod tests {
     #[test]
     fn the_names_in_links_are_found_and_nothing_else() {
         let names = |text: &str| -> Vec<String> {
-            links(text).into_iter().map(|link| text[link].into()).collect()
+            links(text)
+                .into_iter()
+                .map(|link| text[link].into())
+                .collect()
         };
-        assert_eq!(names("See [[Gift ideas]] and [[A/B#c|there]]."), ["Gift ideas", "A/B"]);
+        assert_eq!(
+            names("See [[Gift ideas]] and [[A/B#c|there]]."),
+            ["Gift ideas", "A/B"]
+        );
         assert_eq!(names("[[a [[b]] [[]] [[ü]]"), ["b", "ü"]);
         assert!(names("[[open [one](x) ]").is_empty());
         assert!(names("[[a\nb]]").is_empty());

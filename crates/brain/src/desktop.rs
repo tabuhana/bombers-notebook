@@ -20,9 +20,9 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, DispatchMessageW, GetForegroundWindow, GetMessageW, GetSystemMetrics,
-    GetWindowThreadProcessId, MB_ICONWARNING,
-    MB_OK, MB_SETFOREGROUND, MSG, MessageBoxW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    SM_CXSMICON, SM_CYSMICON, TranslateMessage, WM_APP,
+    GetWindowThreadProcessId, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MSG, MessageBoxW,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SM_CXSMICON, SM_CYSMICON, TranslateMessage,
+    WM_APP,
 };
 
 use crate::asker::Asker;

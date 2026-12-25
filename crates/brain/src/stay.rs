@@ -88,7 +88,11 @@ async fn on(
         let rings = room.rings_at().map(|at| {
             let left = at.duration_since(Timestamp::now()).unsigned_abs();
             let is_over = at <= Timestamp::now();
-            if is_over { Duration::ZERO } else { left.min(RINGS_WITHIN) }
+            if is_over {
+                Duration::ZERO
+            } else {
+                left.min(RINGS_WITHIN)
+            }
         });
         let alone = until(&mut alone, !room.is_needed(), ALONE);
         let quits = until(&mut quits, room.is_quitting(), QUITS_WITHIN);

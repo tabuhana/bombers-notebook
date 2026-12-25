@@ -29,7 +29,11 @@ impl Keeps for Event {
             colour: set.read("colour"),
             every: set.choice("every"),
             ends: set.read("ends"),
-            skips: set.all("not").iter().filter_map(|day| day.parse().ok()).collect(),
+            skips: set
+                .all("not")
+                .iter()
+                .filter_map(|day| day.parse().ok())
+                .collect(),
         })
     }
 
@@ -48,7 +52,11 @@ impl Keeps for Event {
     }
 
     fn path(&self) -> Vec<String> {
-        let path = if self.every.is_some() { REPEATING } else { Self::PATH };
+        let path = if self.every.is_some() {
+            REPEATING
+        } else {
+            Self::PATH
+        };
         path.iter().map(|name| (*name).into()).collect()
     }
 
@@ -81,14 +89,15 @@ impl Keeps for Todo {
 
 /// Each day an event is on, among these.
 pub fn on(id: &str, event: &Event, within: &RangeInclusive<Date>) -> Vec<OnDay<Event>> {
-    let long = event.last_day.map_or(0, |last| repeat::between(event.day, last).max(0));
+    let long = event
+        .last_day
+        .map_or(0, |last| repeat::between(event.day, last).max(0));
     let back = jiff::Span::new().try_days(long).ok();
     let from = back.and_then(|back| within.start().checked_sub(back).ok());
     let begins = from.unwrap_or(*within.start())..=*within.end();
     let begins = repeat::days(event.day, event.every, &begins).into_iter();
-    let begins = begins.filter(|day| {
-        !event.skips.contains(day) && event.ends.is_none_or(|ends| *day <= ends)
-    });
+    let begins = begins
+        .filter(|day| !event.skips.contains(day) && event.ends.is_none_or(|ends| *day <= ends));
     let days = begins.flat_map(|day| {
         let long = usize::try_from(long).unwrap_or(0);
         std::iter::successors(Some(day), |day| day.tomorrow().ok()).take(long + 1)
@@ -142,7 +151,10 @@ mod tests {
         assert_eq!(read::<Event>(&set, day), event);
         assert_eq!(event.path(), ["calendar", "repeating"]);
         let typed: Event = read(&Set::text("Party"), day);
-        assert_eq!((typed.name.as_str(), typed.time, typed.every), ("Party", None, None));
+        assert_eq!(
+            (typed.name.as_str(), typed.time, typed.every),
+            ("Party", None, None)
+        );
     }
 
     #[test]
@@ -153,7 +165,10 @@ mod tests {
         event.skips = vec![date(2026, 1, 8)];
         event.ends = Some(date(2026, 1, 22));
         let days = |event: &Event, within| -> Vec<i8> {
-            on("a", event, within).iter().map(|one| one.day.day()).collect()
+            on("a", event, within)
+                .iter()
+                .map(|one| one.day.day())
+                .collect()
         };
         assert_eq!(days(&event, &month), [1, 15, 22]);
         let mut trip: Event = read(&Set::text("Trip"), Some(date(2025, 12, 30)));

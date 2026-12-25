@@ -3,9 +3,9 @@
 use std::ops::RangeInclusive;
 use std::time::SystemTime;
 
+use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use jiff::Timestamp;
 use shared::Lock;
 use shared::parts::{
     self, Account, Aim, Bill, Budget, CALENDAR, CLOCK, Currency, Exercise, FITNESS, Felt, FoodGoal,
@@ -56,7 +56,9 @@ const PARTS: &[(&str, &str)] = &[
 pub fn part_of(path: &[String]) -> Option<&'static str> {
     let first = path.first()?;
     let mut parts = PARTS.iter();
-    parts.find(|(name, _)| is_same(name, first)).map(|(_, part)| *part)
+    parts
+        .find(|(name, _)| is_same(name, first))
+        .map(|(_, part)| *part)
 }
 
 /// To read in.
@@ -342,7 +344,9 @@ impl Write<'_> {
             Piece::Budget(to) => {
                 let before: Budget = read_one(turn, id, digits)?;
                 let renames = |what_for: &mut Option<String>| {
-                    let is = what_for.as_ref().is_some_and(|one| is_same(one, &before.what_for));
+                    let is = what_for
+                        .as_ref()
+                        .is_some_and(|one| is_same(one, &before.what_for));
                     if is {
                         *what_for = Some(to.what_for.clone());
                     }
@@ -367,9 +371,14 @@ impl Write<'_> {
             Piece::Currency(new) => {
                 // Amounts are kept as they are read, so with fewer digits some would be lost.
                 if money::digits(Some(&new.code.to_uppercase())) < digits {
-                    let paid = self.book(turn).between::<Paid>(Date::MIN..=Date::MAX, digits)?.0;
+                    let paid = self
+                        .book(turn)
+                        .between::<Paid>(Date::MIN..=Date::MAX, digits)?
+                        .0;
                     if !paid.is_empty() {
-                        return Err("That currency has fewer digits than what is in the book".into());
+                        return Err(
+                            "That currency has fewer digits than what is in the book".into()
+                        );
                     }
                 }
             }
@@ -382,14 +391,22 @@ impl Write<'_> {
         let id = self.id(turn, said)?;
         self.may(turn, id)?;
         let places = turn.places(id)?;
-        let is_one = places.iter().any(|place| super::set::is_path(place, &[habits::PATH]));
+        let is_one = places
+            .iter()
+            .any(|place| super::set::is_path(place, &[habits::PATH]));
         match turn.look(id)?.map(|found| found.is) {
             Some(Is::Section(_)) if is_one => Ok(id),
             _ => Err("That isn't a habit".into()),
         }
     }
 
-    fn tick(&self, turn: &mut Turn, habit: &str, day: Date, count: Option<f64>) -> Result<(), Trouble> {
+    fn tick(
+        &self,
+        turn: &mut Turn,
+        habit: &str,
+        day: Date,
+        count: Option<f64>,
+    ) -> Result<(), Trouble> {
         if day > self.today {
             return Err("That day hasn't come yet".into());
         }
@@ -399,7 +416,9 @@ impl Write<'_> {
         let habit = self.habit(turn, habit)?;
         let book = self.book(turn);
         let written = |at| book.day_of(at);
-        let all = book.things.between(Some(habit), book.ever(), Undated::DayWritten(&written))?;
+        let all = book
+            .things
+            .between(Some(habit), book.ever(), Undated::DayWritten(&written))?;
         let (mut is_counted, mut before) = (false, Vec::new());
         for one in all {
             let Is::Piece(said) = &one.is else {
@@ -492,7 +511,11 @@ fn read_one<T: Keeps>(turn: &Turn, id: Id, digits: u8) -> Result<T, Trouble> {
 fn change<T: Keeps>(turn: &mut Turn, id: Id, to: &T, digits: u8) -> Result<(), Trouble> {
     let before = set_of(turn, id)?;
     let places = turn.places(id)?;
-    let place = places.iter().find(|place| T::is_at(place)).ok_or(GONE)?.clone();
+    let place = places
+        .iter()
+        .find(|place| T::is_at(place))
+        .ok_or(GONE)?
+        .clone();
     let day_before = turn.look(id)?.and_then(|found| found.date);
     let (mut set, day) = to.write(digits);
     // A bill that is still for the same day keeps the day it began on.
@@ -521,11 +544,18 @@ fn change_habit(turn: &mut Turn, id: Id, to: &Habit) -> Result<(), Trouble> {
         return Err(GONE.into());
     };
     let to_name = to.name.trim();
-    let id = if name == to_name { id } else { turn.rename(id, to_name)? };
-    let looks = turn.under(Some(id), false)?.into_iter().filter_map(|one| match &one.is {
-        Is::Piece(said) => Set::of(said).has_only(habits::NAMES).then_some(one.id),
-        _ => None,
-    });
+    let id = if name == to_name {
+        id
+    } else {
+        turn.rename(id, to_name)?
+    };
+    let looks = turn
+        .under(Some(id), false)?
+        .into_iter()
+        .filter_map(|one| match &one.is {
+            Is::Piece(said) => Set::of(said).has_only(habits::NAMES).then_some(one.id),
+            _ => None,
+        });
     let mut looks = looks.collect::<Vec<_>>().into_iter();
     match (habits::look(to), looks.next()) {
         (Some(look), Some(there)) => turn.say(there, &look.said())?,
@@ -566,7 +596,10 @@ fn rename_in<T: Keeps>(
         };
         if renames(&mut is) {
             let mut set = is.write(digits).0;
-            if let Some(began) = before.one(money::ANCHOR).filter(|_| set.one(money::ANCHOR).is_some()) {
+            if let Some(began) = before
+                .one(money::ANCHOR)
+                .filter(|_| set.one(money::ANCHOR).is_some())
+            {
                 set = set.put(money::ANCHOR, began);
             }
             turn.say(one.id, &set.with_rest(&before, T::NAMES).said())?;
@@ -613,7 +646,8 @@ fn is_right(piece: &Piece) -> Result<(), Trouble> {
         }
         Piece::Habit(habit) => is_named(&habit.name),
         Piece::Aim(Aim { amount, steps, .. }) => {
-            let is_odd = |steps: &parts::Steps| !(steps.by > 0.0 && steps.to >= 0.0) || steps.every == 0;
+            let is_odd =
+                |steps: &parts::Steps| !(steps.by > 0.0 && steps.to >= 0.0) || steps.every == 0;
             if !(amount.is_finite() && *amount >= 0.0) || steps.as_ref().is_some_and(is_odd) {
                 return Err("That can't be a goal".into());
             }

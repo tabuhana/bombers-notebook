@@ -69,7 +69,10 @@ impl Keeps for Currency {
     }
 
     fn write(&self, _: u8) -> (Set, Option<Date>) {
-        (Set::default().put("currency", self.code.to_uppercase()), None)
+        (
+            Set::default().put("currency", self.code.to_uppercase()),
+            None,
+        )
     }
 }
 
@@ -177,8 +180,7 @@ pub const ANCHOR: &str = "began";
 
 impl Keeps for Bill {
     const PATH: &'static [&'static str] = &["money", "bills"];
-    const NAMES: &'static [&'static str] =
-        &["name", "amount", "account", "for", "every", ANCHOR];
+    const NAMES: &'static [&'static str] = &["name", "amount", "account", "for", "every", ANCHOR];
 
     fn read(of: &Of) -> Option<Self> {
         Some(Self {
@@ -187,7 +189,10 @@ impl Keeps for Bill {
             account: of.set.own("account").unwrap_or_default(),
             what_for: of.set.own("for"),
             next: of.day?,
-            every: of.set.choice("every").unwrap_or(shared::parts::Every::Month),
+            every: of
+                .set
+                .choice("every")
+                .unwrap_or(shared::parts::Every::Month),
         })
     }
 
@@ -210,7 +215,11 @@ pub fn balances(accounts: Vec<Kept<Account>>, paid: &[Kept<Paid>]) -> Vec<Balanc
             let name = &account.is.name;
             let moved = paid.iter().map(|Kept { is, .. }| {
                 let to = is.to.as_ref().is_some_and(|to| is_same(to, name));
-                let out = if is_same(&is.account, name) { is.amount } else { 0 };
+                let out = if is_same(&is.account, name) {
+                    is.amount
+                } else {
+                    0
+                };
                 out - if to { is.amount } else { 0 }
             });
             let now = account.is.began + moved.sum::<i64>();
@@ -229,11 +238,18 @@ pub fn budgets(
     let spent = |what_for: &str| -> i64 {
         let of = |paid: &&Kept<Paid>| {
             let is = &paid.is;
-            let is_for = is.what_for.as_ref().is_some_and(|this| is_same(this, what_for));
+            let is_for = is
+                .what_for
+                .as_ref()
+                .is_some_and(|this| is_same(this, what_for));
             is_for && is.to.is_none() && month.contains(&is.day)
         };
         // What came back, such as a refund, counts too.
-        -paid.iter().filter(of).map(|paid| paid.is.amount).sum::<i64>()
+        -paid
+            .iter()
+            .filter(of)
+            .map(|paid| paid.is.amount)
+            .sum::<i64>()
     };
     let spent: Vec<Spent> = budgets
         .into_iter()
@@ -242,7 +258,10 @@ pub fn budgets(
             budget,
         })
         .collect();
-    let left = spent.iter().map(|one| one.budget.is.a_month - one.spent).sum();
+    let left = spent
+        .iter()
+        .map(|one| one.budget.is.a_month - one.spent)
+        .sum();
     let left = (!spent.is_empty()).then_some(left);
     (spent, left)
 }
@@ -254,10 +273,7 @@ mod tests {
     use super::*;
 
     fn kept<T>(is: T) -> Kept<T> {
-        Kept {
-            id: "a".into(),
-            is,
-        }
+        Kept { id: "a".into(), is }
     }
 
     fn paid(day: Date, account: &str, amount: i64, what_for: &str, to: Option<&str>) -> Kept<Paid> {

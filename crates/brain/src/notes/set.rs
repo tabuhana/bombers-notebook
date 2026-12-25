@@ -50,7 +50,11 @@ pub fn is_same(one: &str, other: &str) -> bool {
 }
 
 pub fn is_path(place: &[String], path: &[&str]) -> bool {
-    place.len() == path.len() && place.iter().zip(path).all(|(one, other)| is_same(one, other))
+    place.len() == path.len()
+        && place
+            .iter()
+            .zip(path)
+            .all(|(one, other)| is_same(one, other))
 }
 
 impl Set {
@@ -111,7 +115,8 @@ impl Set {
     /// Termina keeps no empty value, so there is nothing then.
     pub fn put(mut self, name: &str, value: impl Display) -> Self {
         let value = value.to_string().trim().to_owned();
-        self.names.retain(|(one, _)| !one.eq_ignore_ascii_case(name));
+        self.names
+            .retain(|(one, _)| !one.eq_ignore_ascii_case(name));
         if !value.is_empty() {
             self.names.push((name.into(), vec![value]));
         }
@@ -227,6 +232,9 @@ mod tests {
             assert_eq!(time(wrong), None, "{wrong}");
         }
         assert_eq!(clock(at(9, 5, 0, 0)), "09:05");
-        assert_eq!((number("72,5"), number("NaN"), number("x")), (Some(72.5), None, None));
+        assert_eq!(
+            (number("72,5"), number("NaN"), number("x")),
+            (Some(72.5), None, None)
+        );
     }
 }

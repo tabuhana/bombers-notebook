@@ -24,9 +24,16 @@ fn amounts(set: &Set) -> Amounts {
 
 fn put_amounts(set: Set, amounts: &Amounts) -> Set {
     // One digit after the point is more than a label says.
-    let of = [amounts.calories, amounts.protein, amounts.carbs, amounts.fat];
+    let of = [
+        amounts.calories,
+        amounts.protein,
+        amounts.carbs,
+        amounts.fat,
+    ];
     let all = AMOUNTS.into_iter().zip(of);
-    all.fold(set, |set, (name, much)| set.put(name, (much * 10.0).round() / 10.0))
+    all.fold(set, |set, (name, much)| {
+        set.put(name, (much * 10.0).round() / 10.0)
+    })
 }
 
 impl Keeps for FoodKind {
@@ -43,15 +50,18 @@ impl Keeps for FoodKind {
     }
 
     fn write(&self, _: u8) -> (Set, Option<Date>) {
-        let set = Set::default().put("name", &self.name).put("serving", &self.serving);
+        let set = Set::default()
+            .put("name", &self.name)
+            .put("serving", &self.serving);
         (put_amounts(set, &self.amounts), None)
     }
 }
 
 impl Keeps for Eaten {
     const PATH: &'static [&'static str] = &["food", "eaten"];
-    const NAMES: &'static [&'static str] =
-        &["food", "meal", "servings", "calories", "protein", "carbs", "fat"];
+    const NAMES: &'static [&'static str] = &[
+        "food", "meal", "servings", "calories", "protein", "carbs", "fat",
+    ];
 
     fn read(of: &Of) -> Option<Self> {
         Some(Self {
@@ -85,7 +95,9 @@ impl Keeps for Planned {
     }
 
     fn write(&self, _: u8) -> (Set, Option<Date>) {
-        let set = Set::default().put("what", &self.what).choose("meal", Some(self.meal));
+        let set = Set::default()
+            .put("what", &self.what)
+            .choose("meal", Some(self.meal));
         (set, Some(self.day))
     }
 }
@@ -144,7 +156,9 @@ impl Keeps for Lifted {
     }
 
     fn write(&self, _: u8) -> (Set, Option<Date>) {
-        let set = Set::default().put("reps", self.reps).maybe("weight", self.weight);
+        let set = Set::default()
+            .put("reps", self.reps)
+            .maybe("weight", self.weight);
         (set, Some(self.day))
     }
 
@@ -196,7 +210,8 @@ pub fn added_up(eaten: &[Kept<Eaten>]) -> Vec<FoodDay> {
         day.fat += is.amounts.fat;
     }
     let days = days.into_iter();
-    days.map(|(day, amounts)| FoodDay { day, amounts }).collect()
+    days.map(|(day, amounts)| FoodDay { day, amounts })
+        .collect()
 }
 
 /// The first time, when it was lifted as often again.

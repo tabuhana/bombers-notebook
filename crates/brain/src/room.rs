@@ -19,7 +19,9 @@ use crate::answers::{Answers, Found};
 use crate::asker::Asker;
 use crate::bell::Bell;
 use crate::clock::Clock;
-use crate::list::{DISCONNECT, FOCUS, Here, LOCK, LOCKS, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, TIMER, list};
+use crate::list::{
+    DISCONNECT, FOCUS, Here, LOCK, LOCKS, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, TIMER, list,
+};
 use crate::lock::{Lock, NO_PIN, Tried};
 use crate::mixer::{Pressed, Sounds};
 use crate::music::{MUSIC, Player, Word};
@@ -226,7 +228,11 @@ impl Room {
     /// What rang since the last time. In a test nobody has asked to hear of it.
     pub fn rang(&mut self) -> Vec<Notice> {
         let rang = std::mem::take(&mut self.rang);
-        if self.home.is_the_usual() { rang } else { Vec::new() }
+        if self.home.is_the_usual() {
+            rang
+        } else {
+            Vec::new()
+        }
     }
 
     /// Everything that has to ring by now.
@@ -389,7 +395,9 @@ impl Room {
         self.clock.lengths = self.settings.lengths();
         let is_new = self.clock.changed();
         if self.showing.asks_clock(is_new) {
-            let told = self.showing.heard(See::Clock, Seen::Clock(self.clock.seen()));
+            let told = self
+                .showing
+                .heard(See::Clock, Seen::Clock(self.clock.seen()));
             self.tell_each(told);
         }
         // It never has others make way, so there is nobody to press for.

@@ -2,8 +2,8 @@
 
 use std::ops::RangeInclusive;
 
-use jiff::civil::{Date, Weekday};
 use jiff::Span;
+use jiff::civil::{Date, Weekday};
 use shared::parts::Every;
 
 /// The one with this number, counted from the first. The 31st is the last day of a month that
@@ -26,7 +26,11 @@ pub fn between(one: Date, other: Date) -> i64 {
 /// All that are in these days, in order.
 pub fn days(first: Date, every: Option<Every>, within: &RangeInclusive<Date>) -> Vec<Date> {
     let Some(every) = every else {
-        return within.contains(&first).then_some(first).into_iter().collect();
+        return within
+            .contains(&first)
+            .then_some(first)
+            .into_iter()
+            .collect();
     };
     let far = between(first, *within.start()).max(0);
     // Never past the first one that is in it, since a month has at most 31 days.

@@ -20,7 +20,10 @@ const NOT_MET: f64 = 0.25;
 /// One piece in a habit's section.
 pub enum Is {
     /// How it looks.
-    Look { colour: Option<shared::Colour>, unit: Option<String> },
+    Look {
+        colour: Option<shared::Colour>,
+        unit: Option<String>,
+    },
     Aim(Aim),
     Tick(f64),
 }
@@ -136,13 +139,20 @@ pub fn days(
         .into_iter()
         .map(|(day, count)| judge(day, count, &aims))
         .collect();
-    let met: BTreeSet<Date> = days.iter().filter(|day| day.is_met).map(|day| day.day).collect();
+    let met: BTreeSet<Date> = days
+        .iter()
+        .filter(|day| day.is_met)
+        .map(|day| day.day)
+        .collect();
     HabitDays {
         habit,
         aims,
         streak: streak(&met, today),
         best_streak: best_streak(&met),
-        days: days.into_iter().filter(|day| within.contains(&day.day)).collect(),
+        days: days
+            .into_iter()
+            .filter(|day| within.contains(&day.day))
+            .collect(),
     }
 }
 
@@ -184,7 +194,12 @@ pub fn total(habits: &[HabitDays]) -> Vec<HabitDay> {
     }
     days.into_iter()
         .map(|(day, (share, met))| {
-            let there = began.iter().flatten().filter(|began| **began <= day).count().max(1);
+            let there = began
+                .iter()
+                .flatten()
+                .filter(|began| **began <= day)
+                .count()
+                .max(1);
             HabitDay {
                 day,
                 count: f64::from(met),
@@ -238,7 +253,13 @@ mod tests {
             days.iter().map(|day| (date(2026, 1, *day), 1.0)).collect()
         };
         let streaks = |days: &[i8], today: i8| {
-            let days = self::days(habit(), Vec::new(), &on(days), &JANUARY, date(2026, 1, today));
+            let days = self::days(
+                habit(),
+                Vec::new(),
+                &on(days),
+                &JANUARY,
+                date(2026, 1, today),
+            );
             (days.streak, days.best_streak)
         };
         assert_eq!(streaks(&[1, 2, 3, 4, 7, 8], 9), (2, 4));
@@ -249,7 +270,10 @@ mod tests {
 
     #[test]
     fn a_new_aim_leaves_the_days_before_it_as_they_were() {
-        let aims = aims(vec![aim_from(10, 8.0, false, None), aim_from(1, 4.0, false, None)]);
+        let aims = aims(vec![
+            aim_from(10, 8.0, false, None),
+            aim_from(1, 4.0, false, None),
+        ]);
         let all = [
             (date(2026, 1, 5), 2.0),
             (date(2026, 1, 5), 2.0),
@@ -269,8 +293,15 @@ mod tests {
         };
         let limit = aim_from(1, 5.0, true, Some(steps));
         let on = |day| amount_on(&limit, date(2026, 1, day));
-        assert_eq!([on(1), on(2), on(3), on(5), on(20)], [5.0, 5.0, 4.0, 3.0, 3.0]);
-        let all = [(date(2026, 1, 1), 5.0), (date(2026, 1, 3), 5.0), (date(2026, 1, 4), 0.0)];
+        assert_eq!(
+            [on(1), on(2), on(3), on(5), on(20)],
+            [5.0, 5.0, 4.0, 3.0, 3.0]
+        );
+        let all = [
+            (date(2026, 1, 1), 5.0),
+            (date(2026, 1, 3), 5.0),
+            (date(2026, 1, 4), 0.0),
+        ];
         let days = days(habit(), aims(vec![limit]), &all, &JANUARY, date(2026, 1, 4));
         let met: Vec<bool> = days.days.iter().map(|day| day.is_met).collect();
         assert_eq!(met, [true, false, true]);
@@ -288,7 +319,10 @@ mod tests {
         let mut look_of = habit().is;
         assert!(look(&look_of).is_none());
         look_of.unit = Some("km".into());
-        assert!(matches!(read(&look(&look_of).unwrap()), Some(Is::Look { unit: Some(_), .. })));
+        assert!(matches!(
+            read(&look(&look_of).unwrap()),
+            Some(Is::Look { unit: Some(_), .. })
+        ));
     }
 
     #[test]
@@ -298,7 +332,10 @@ mod tests {
             super::days(habit(), Vec::new(), &all, &JANUARY, date(2026, 1, 9))
         };
         let total = total(&[of(&[1, 5]), of(&[5]), of(&[6])]);
-        let read: Vec<_> = total.iter().map(|day| (day.day.day(), day.is_met)).collect();
+        let read: Vec<_> = total
+            .iter()
+            .map(|day| (day.day.day(), day.is_met))
+            .collect();
         assert_eq!(read, [(1, true), (5, true), (6, false)]);
     }
 }
