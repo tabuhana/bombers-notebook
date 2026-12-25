@@ -105,6 +105,8 @@ pub const LOCKS: &str = "locks";
 pub const PLAY_PAUSE: &str = "play-pause";
 pub const NEXT: &str = "next";
 pub const PREVIOUS: &str = "previous";
+/// Opens an app that was added with Link.
+pub const START: &str = "start";
 /// Begins, pauses and goes on.
 pub const FOCUS: &str = "focus";
 /// In minutes.
@@ -134,6 +136,8 @@ pub struct Here<'a> {
     pub sounds: &'a [Choice],
     /// What is connected. With none, nothing of it is on the list.
     pub ais: &'a [Ai],
+    /// The apps that were added with Link. With none, there is nothing to start.
+    pub apps: &'a [Choice],
 }
 
 /// For a look it is only what that look can do. With none open it is all there is.
@@ -193,6 +197,17 @@ pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
         takes: Takes::Nothing,
         of: Vec::new(),
     }));
+    if !here.apps.is_empty() {
+        list.push(Thing {
+            id: START.into(),
+            name: "Start".into(),
+            words: "open added app link github program".into(),
+            by: By::Bombers,
+            sort: Sort::Added,
+            takes: Takes::One(here.apps.to_vec()),
+            of: Vec::new(),
+        });
+    }
     list.push(Thing {
         id: TIMER.into(),
         name: "Timer".into(),
@@ -292,6 +307,7 @@ mod tests {
             speakers: &[],
             sounds: &[],
             ais: &[],
+            apps: &[],
         }
     }
 
@@ -302,6 +318,7 @@ mod tests {
         let ais = &[ai];
         let here = Here {
             ais,
+            apps: &[Choice::new("a-board", "Board", "")],
             ..here(&themes)
         };
         let list = list(here, None);

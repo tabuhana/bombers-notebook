@@ -86,7 +86,7 @@ fn only_the_users_own_window_can_use_the_pin() {
     let mut window = pc.window();
     makes_pin(&mut window);
     assert_eq!(asks(&mut window, Some(PIN), these(&["moods"])), None);
-    for name in ["program/bombers-link.exe", "elsewhere/happy-mask.exe"] {
+    for name in ["program/bottle.exe", "elsewhere/happy-mask.exe"] {
         let mut other = pc.runs(name);
         let new = || Secret::new("another-pin");
         for to in [

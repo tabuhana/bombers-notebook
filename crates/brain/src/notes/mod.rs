@@ -77,6 +77,7 @@ impl Notes {
             told: BTreeMap::new(),
             times: None,
             today: today(),
+            answers: Vec::new(),
         };
         thread::spawn(move || shelf.stay(&orders));
         Self(tell)
@@ -124,6 +125,8 @@ struct Shelf {
     told: BTreeMap<See, Seen>,
     times: Option<(Vec<Kept<Reminder>>, Vec<Kept<Place>>)>,
     today: Date,
+    /// Said once everyone has been told what it changed.
+    answers: Vec<Word>,
 }
 
 struct Open {
@@ -157,6 +160,9 @@ impl Shelf {
             if is_new {
                 self.tell_all();
             }
+            for answer in std::mem::take(&mut self.answers) {
+                let _ = self.say.send(News::Notes(answer));
+            }
         }
     }
 
@@ -171,12 +177,12 @@ impl Shelf {
             Order::Changed => {}
             Order::Write(asked, all) => {
                 let wrote = self.write(&all).map_err(|why| why.0);
-                let _ = self.say.send(News::Notes(Word::Wrote(asked, wrote)));
+                self.answers.push(Word::Wrote(asked, wrote));
             }
             Order::TakeBack(asked, again) => {
                 let took = self.take_back(again).map(|()| Vec::new());
                 let took = took.map_err(|why| why.0);
-                let _ = self.say.send(News::Notes(Word::Wrote(asked, took)));
+                self.answers.push(Word::Wrote(asked, took));
             }
         }
         true

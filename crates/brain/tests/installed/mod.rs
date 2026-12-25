@@ -36,7 +36,7 @@ impl Pc {
         std::fs::copy(here, pc.program()).unwrap();
         for name in [
             "program/happy-mask.exe",
-            "program/bombers-link.exe",
+            "program/bottle.exe",
             "program/stranger.exe",
             "elsewhere/happy-mask.exe",
         ] {
@@ -61,8 +61,9 @@ impl Pc {
         let mut program = Command::new(self.file(name))
             .arg(self.program())
             .env(FOLDER, self.folder.path())
-            // Or the user's own notes would be the ones that are tested.
+            // Or the user's own notes and apps would be the ones that are tested.
             .env_remove("TATL_HOME")
+            .env_remove("LINK_HOME")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -93,7 +94,7 @@ impl Pc {
     }
 
     pub fn link(&self) -> Tool {
-        self.runs("program/bombers-link.exe")
+        self.runs("program/bottle.exe")
     }
 
     pub fn quit(&self) {

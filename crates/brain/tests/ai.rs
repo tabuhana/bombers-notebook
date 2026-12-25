@@ -176,7 +176,7 @@ fn nobody_lets_themselves_in() {
     assert_eq!(window.connects("Home", &ai.address, KEY), None);
     assert_eq!(window.does("ai home/small"), None);
     for name in [
-        "program/bombers-link.exe",
+        "program/bottle.exe",
         "program/stranger.exe",
         "elsewhere/happy-mask.exe",
     ] {

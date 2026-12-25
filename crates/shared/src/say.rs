@@ -70,6 +70,9 @@ pub enum Ask {
     TakeBack { n: u64, again: bool },
     /// Timers, and Pomodoro.
     Time { n: u64, to: Timing },
+    /// Looks again which apps Link has added, for a menu that opens. A new `List` comes when they
+    /// changed.
+    Apps,
     /// Where the weather is for, among what `See::Towns` found.
     WeatherAt { n: u64, town: Town },
     /// Only from Bombers' own window. `Done` comes once the AI has said which models it has.

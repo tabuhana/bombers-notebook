@@ -19,7 +19,7 @@ pub enum Asker {
 
 const PROGRAMS: &[(&str, Asker)] = &[
     ("happy-mask.exe", Asker::Window),
-    ("bombers-link.exe", Asker::Link),
+    ("bottle.exe", Asker::Link),
 ];
 
 impl Asker {

@@ -3,6 +3,7 @@
 
 mod ai;
 mod answers;
+mod apps;
 mod asker;
 mod bell;
 mod cards;

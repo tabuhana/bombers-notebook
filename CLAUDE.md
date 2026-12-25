@@ -42,6 +42,7 @@ crates/brain/src/       `bombers.exe`
   notes/                the built-in parts, out of the user's notes in Termina. mod.rs: the thread that reads
                         them; book.rs: what may be read, and every change; set.rs: a piece's details; repeat.rs;
                         pages.rs: the notebook; meant.rs: what a typed line could be; one file for each part
+  apps.rs               the apps that were added with Link, and opening one
   clock.rs, bell.rs     timers, Pomodoro and reminders, and what they sound like
   monitor.rs            how this PC is doing. cards.rs and network.rs ask Windows for a part of it
   ai.rs                 talking to an AI, over the internet or on this PC
@@ -139,6 +140,10 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   Undo is refused while any part is locked, because nobody can tell beforehand what it would bring back.
 - Money is counted in the smallest coin, never in fractions. A line no amount can be read from is counted in
   `unread`, and never guessed.
+- What a write changed is shown before its `Done`. So whoever types keeps what they have until nothing they sent is
+  waited for any more, and then takes what was shown last.
+- Bombers runs Link's program, `bottle.exe` beside it, and doesn't use its code. `start` answers once the app's window
+  is there. Names of apps are strangers' words: plain text, never longer or odder than they look.
 - A timer is an end, never a count, so a PC that slept is right at once. A reminder that was missed rings once.
 - The look shows what rang, and Windows does too while the user is in another program. While Clock is locked nobody
   is told what it was.

@@ -16,11 +16,12 @@ use shared::{
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::answers::{Answers, Found};
+use crate::apps::{self, Apps};
 use crate::asker::Asker;
 use crate::bell::Bell;
 use crate::clock::Clock;
 use crate::list::{
-    DISCONNECT, FOCUS, Here, LOCK, LOCKS, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, TIMER, list,
+    DISCONNECT, FOCUS, Here, LOCK, LOCKS, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, START, TIMER, list,
 };
 use crate::lock::{Lock, NO_PIN, Tried};
 use crate::mixer::{Pressed, Sounds};
@@ -49,6 +50,8 @@ pub enum News {
     /// From the music player's own threads.
     Music(Word),
     Notes(notes::Word),
+    /// From Link's program.
+    Apps(apps::Word),
     /// Something in the themes folder changed.
     Themes,
     /// Some were plugged in or out.
@@ -74,6 +77,7 @@ pub struct Room {
     player: Player,
     clock: Clock,
     bell: Bell,
+    apps: Apps,
     /// What rang, for Windows to show.
     rang: Vec<Notice>,
     /// What everyone knows of them.
@@ -138,6 +142,7 @@ impl Room {
             player,
             clock: Clock::new(home, settings.lengths()),
             bell: Bell::new(home),
+            apps: Apps::new(home, say.clone()),
             rang: Vec::new(),
             settings,
             home: home.clone(),
@@ -349,6 +354,12 @@ impl Room {
             News::Notes(notes::Word::Times(reminders, places)) => {
                 self.clock.times(reminders, places);
             }
+            News::Apps(apps::Word::Here(all)) => {
+                if self.apps.heard(all) {
+                    self.tell_lists();
+                }
+            }
+            News::Apps(apps::Word::Opened((id, n), trouble)) => self.done.push((id, n, trouble)),
             News::Themes => self.themes_changed = true,
             News::Speakers => self.speakers_changed = true,
             News::Press(press) => {
@@ -447,6 +458,7 @@ impl Room {
                 }
                 return;
             }
+            Ask::Apps => return self.apps.read(),
             Ask::Tune { n, to } => match self.player.tune((id, n), to) {
                 Some(trouble) => (n, trouble),
                 None => return,
@@ -512,6 +524,7 @@ impl Room {
         if is_look {
             self.in_use = Some(id);
             self.window = None;
+            self.apps.read();
         }
         let state = State {
             list: self.list(id),
@@ -524,7 +537,10 @@ impl Room {
     }
 
     fn leave(&mut self, id: u64) {
-        self.who.remove(&id);
+        let left = self.who.remove(&id);
+        if left.is_some_and(|who| who.asker == Some(Asker::Link)) {
+            self.apps.read();
+        }
         self.showing.left(id);
         self.answers.stop(|who, _, _, _| who == id);
         self.answers.stopped.retain(|(who, _)| *who != id);
@@ -549,7 +565,7 @@ impl Room {
         self.pass_presses(presses);
     }
 
-    /// None when a look does it, and answers later.
+    /// None when it is answered later, by a look or once an app is open.
     fn does(&mut self, id: u64, n: u64, what: &Do) -> Option<Trouble> {
         let mut list = self.list(id);
         let mut named = what.clone().named(&list);
@@ -588,6 +604,14 @@ impl Room {
                 self.disconnect(what.with.as_deref().unwrap_or_default())
                     .err(),
             ),
+            By::Bombers if what.id == START => {
+                let app = what.with.as_deref().unwrap_or_default();
+                if !self.lock.shown().shows(app) {
+                    return Some(Some(LOCKED.into()));
+                }
+                self.apps.open((id, n), app);
+                None
+            }
             By::Bombers if [FOCUS, TIMER].contains(&what.id.as_str()) => {
                 if !self.lock.shown().shows(CLOCK) {
                     return Some(Some("The clock is locked".into()));
@@ -768,6 +792,7 @@ impl Room {
                 [EVERYTHING, GAMES].contains(&id.as_str())
                     || self.lock.has(id)
                     || opens.iter().any(|open| open.id == **id)
+                    || self.apps.all.iter().any(|app| app.id == **id)
             };
             if let Some(unknown) = these.iter().find(|id| !can_be(id)) {
                 return Err(format!("There is no {unknown} to lock"));
@@ -930,6 +955,7 @@ impl Room {
             speakers: &self.speakers,
             sounds: &heard(&self.mix()),
             ais: &self.settings.ais(),
+            apps: &self.apps.all,
         };
         list(here, look)
     }
