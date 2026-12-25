@@ -500,9 +500,11 @@ fn moods_of(book: &Book, days: RangeInclusive<Date>) -> Result<Moods, Trouble> {
     if moods.is_empty() {
         moods = moods::first();
     }
-    let mut felt = book.between::<Felt>(days, 2)?.0;
+    let mut felt = book.between::<Felt>(book.ever(), 2)?.0;
+    let most = moods::most(&moods, &felt);
+    felt.retain(|felt| days.contains(&felt.is.day));
     felt.sort_by_key(|felt| (felt.is.day, felt.is.time));
-    Ok(Moods { moods, felt })
+    Ok(Moods { moods, felt, most })
 }
 
 fn money_of(book: &Book, days: &RangeInclusive<Date>) -> Result<Money, Trouble> {

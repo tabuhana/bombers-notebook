@@ -376,6 +376,8 @@ pub struct Steps {
 pub struct Moods {
     pub moods: Vec<Kept<Mood>>,
     pub felt: Vec<Kept<Felt>>,
+    /// All of `moods` by their ids, the most felt first, and how many times each ever was.
+    pub most: Vec<(String, u32)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -616,8 +618,8 @@ pub struct Page {
     pub picture: Option<String>,
     /// In order.
     pub blocks: Vec<Block>,
-    /// What the user drew on it, all in one.
-    pub strokes: Vec<Stroke>,
+    /// What the user drew on it, in turn.
+    pub strokes: Vec<Kept<Stroke>>,
     /// What links here.
     pub linked: Vec<LinkedFrom>,
 }
@@ -711,12 +713,15 @@ pub enum Note {
         from: Option<String>,
         to: Spot,
     },
-    /// The first `keep` strokes stay, and these come after them. So a new line is only that
-    /// line, and rubbing one out is all that came after it.
+    /// These come after all that is drawn there.
     Draw {
         page: String,
-        keep: usize,
         strokes: Vec<Stroke>,
+    },
+    /// Takes these away as a whole, by their ids. Whatever was drawn after them stays.
+    Undraw {
+        page: String,
+        strokes: Vec<String>,
     },
 }
 

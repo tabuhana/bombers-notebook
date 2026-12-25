@@ -892,6 +892,7 @@ pub fn of_drawings(app: &App, over: &mut Over) {
                     about: Set::default(),
                     blocks: Vec::new(),
                     strokes,
+                    written: None,
                 };
                 over.puts(row.keys("scratch-pad"), drawings::DRAWINGS, Is::Page(page));
             }

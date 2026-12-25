@@ -148,7 +148,7 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   its folder is only ever read: the records are copied first and the copy is opened. A test never sees the user's own,
   only an `old` folder in its `BOMBERS_HOME`.
 - It only adds. `from-old-bombers.json`, beside the notes, says what is over, by the ids it had there, so nothing comes
-  twice, also when the user threw it away here. The notes are copied first (`before-old-bombers.db`). Each thing is read
+  twice, also when the user threw it away here. The notes are copied once, the first time (`before-old-bombers.db`), and undo stops there. Each thing is read
   back, and one that isn't what it was doesn't come. What didn't come is counted with why, never in the user's words.
 - An app of the old Bombers that has a `carry` record keeps everything in the records, and its file is only from before.
 - A drawing is what was done, in turn. An eraser and a fill only know what was drawn before them, never the text.

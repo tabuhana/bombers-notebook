@@ -39,8 +39,8 @@ use parts::{Is, Item, Over};
 const LEDGER: &str = "from-old-bombers.json";
 /// As it will be once the notes are saved.
 const NEXT: &str = "from-old-bombers.next";
-/// The notes as they were before anything came over at all, and before the last time.
-const BEFORE: [&str; 2] = ["before-old-bombers.db", "before-old-bombers-last.db"];
+/// The notes as they were before anything came over. Only one, and only the first time.
+const BEFORE: &str = "before-old-bombers.db";
 
 const THERE: &str = "there is already one here with that name";
 
@@ -78,6 +78,8 @@ pub struct Report {
     pub all: BTreeMap<String, Count>,
     /// Apps of the old one whose file is there and can't be read.
     pub unread: BTreeMap<String, String>,
+    /// The notes that were here before were copied first.
+    pub is_copied: bool,
 }
 
 impl Report {
@@ -202,11 +204,16 @@ pub fn bring(
         return Ok((report, chosen));
     }
 
-    back_up(notes, beside)?;
+    // Before it is opened, which can change how the file is made.
+    if ledger.came.is_empty() {
+        report.is_copied = back_up(notes, beside)?;
+    }
     let mut things = Things::open(notes)?;
     let next = beside.join(NEXT);
     let came = things.change(SystemTime::now(), |turn| {
         let mut bring = Bring::new(turn, over.currency, today)?;
+        // Or one undo would take all of it back, and the list would still say that it came.
+        turn.stays();
         for item in new {
             let wrote = bring.does(turn, &item, &ledger);
             for (what, many) in &item.counts {
@@ -278,12 +285,12 @@ fn settled(beside: &Path, notes: &Path) -> Result<Ledger, Trouble> {
     }
 }
 
-fn back_up(notes: &Path, beside: &Path) -> Result<(), Trouble> {
+/// Whether there was anything to copy.
+fn back_up(notes: &Path, beside: &Path) -> Result<bool, Trouble> {
     if !notes.exists() {
-        return Ok(());
+        return Ok(false);
     }
-    let [first, last] = BEFORE.map(|name| beside.join(name));
-    let to = if first.exists() { last } else { first };
+    let to = beside.join(BEFORE);
     let part = to.with_extension("part");
     let copy = || -> Result<(), String> {
         if part.exists() {
@@ -305,9 +312,10 @@ fn back_up(notes: &Path, beside: &Path) -> Result<(), Trouble> {
         drop(copy);
         fs::rename(&part, &to).map_err(|why| why.to_string())
     };
-    Ok(copy().map_err(|why| {
+    copy().map_err(|why| {
         format!("Your notes couldn't be copied first, so nothing came over: {why}")
-    })?)
+    })?;
+    Ok(true)
 }
 
 /// A folder for the copy, which is gone afterwards.
@@ -582,6 +590,7 @@ fn page_of(turn: &mut Turn, page: &pages::Page) -> Result<Id, No> {
         all.insert(0, page.about.clone().said());
     }
     let mut made = Vec::new();
+    turn.written(page.written);
     let mut write = || -> Result<(), No> {
         for said in &all {
             made.push(turn.add(last(Some(id)), said, None)?);
@@ -595,11 +604,13 @@ fn page_of(turn: &mut Turn, page: &pages::Page) -> Result<Id, No> {
             return Err("it came out different".into());
         }
         if !page.strokes.is_empty() {
-            draw(turn, id, 0, &page.strokes)?;
+            draw(turn, id, &[], &page.strokes)?;
         }
         Ok(())
     };
-    if let Err(why) = write() {
+    let wrote = write();
+    turn.written(None);
+    if let Err(why) = wrote {
         for one in made {
             turn.delete(one)?;
         }
@@ -622,5 +633,12 @@ pub fn told(report: &Report) -> Option<String> {
         .iter()
         .map(|(many, what)| format!("{many} {what}"))
         .collect();
-    (!came.is_empty()).then(|| format!("Came over from the old Bombers: {}", came.join(", ")))
+    let kept = match report.is_copied {
+        true => format!(
+            ". Your notes as they were are in {BEFORE}, beside them. Delete it once all is well"
+        ),
+        false => String::new(),
+    };
+    let came = came.join(", ");
+    (!came.is_empty()).then(|| format!("Came over from the old Bombers: {came}{kept}"))
 }

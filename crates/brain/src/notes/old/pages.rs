@@ -4,6 +4,7 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::time::SystemTime;
 
 use shared::parts::Stroke;
 
@@ -24,6 +25,8 @@ pub struct Page {
     pub about: Set,
     pub blocks: Vec<String>,
     pub strokes: Vec<Stroke>,
+    /// None is now.
+    pub written: Option<SystemTime>,
 }
 
 pub fn all(folder: &Path, over: &mut Over) {
@@ -78,6 +81,7 @@ fn look_in(folder: &Path, path: &mut Vec<String>, over: &mut Over) {
             about,
             blocks: blocks(body),
             strokes: Vec::new(),
+            written: one.metadata().and_then(|file| file.modified()).ok(),
         };
         over.puts(keys, NOTES, Is::Page(page));
     }

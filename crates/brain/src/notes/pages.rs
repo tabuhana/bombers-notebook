@@ -3,7 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
-use shared::parts::{self, Block, BlockIs, Line, LinkedFrom, Note, Page, PageLine, Pages, Stroke};
+use jiff::Timestamp;
+use shared::parts::{
+    self, Block, BlockIs, Kept, Line, LinkedFrom, Note, Page, PageLine, Pages, Stroke,
+};
 use termina_core::{Found, Id, Is, Order, Said, Section, Spot, Turn, Undated, handle};
 
 use super::book::{Book, Trouble, Write, part_of};
@@ -407,14 +410,16 @@ pub fn change(write: &mut Write, turn: &mut Turn, note: &Note) -> Result<Option<
             keep_links(write, turn, |turn| Ok((id, turn.place(id, from, to)?)))?;
             Ok(None)
         }
-        Note::Draw {
-            page,
-            keep,
-            strokes,
-        } => {
+        Note::Draw { page, strokes } => {
             let id = write.id(turn, page)?;
             write.may(turn, id)?;
-            draw(turn, id, *keep, strokes)?;
+            draw(turn, id, &[], strokes)?;
+            Ok(None)
+        }
+        Note::Undraw { page, strokes } => {
+            let id = write.id(turn, page)?;
+            write.may(turn, id)?;
+            draw(turn, id, strokes, &[])?;
             Ok(None)
         }
     }
@@ -505,7 +510,7 @@ fn lines(bytes: &[u8]) -> Result<Vec<&str>, Trouble> {
     Ok(lines.collect())
 }
 
-pub fn strokes(bytes: &[u8]) -> Result<Vec<Stroke>, Trouble> {
+pub fn strokes(bytes: &[u8]) -> Result<Vec<Kept<Stroke>>, Trouble> {
     let lines = lines(bytes)?.into_iter();
     Ok(lines
         .filter_map(|line| serde_json::from_str(line).ok())
@@ -513,7 +518,7 @@ pub fn strokes(bytes: &[u8]) -> Result<Vec<Stroke>, Trouble> {
 }
 
 /// Steps finer than anybody sees would only make it longer.
-fn stroke_line(stroke: &Stroke) -> Option<String> {
+fn stroke_line(id: String, stroke: &Stroke) -> Option<String> {
     let mut stroke = stroke.clone();
     for point in stroke.points.chunks_mut(3) {
         for (n, one) in point.iter_mut().enumerate() {
@@ -521,10 +526,10 @@ fn stroke_line(stroke: &Stroke) -> Option<String> {
             *one = (*one * fine).round() / fine;
         }
     }
-    serde_json::to_string(&stroke).ok()
+    serde_json::to_string(&Kept { id, is: stroke }).ok()
 }
 
-pub fn draw(turn: &mut Turn, page: Id, keep: usize, new: &[Stroke]) -> Result<(), Trouble> {
+pub fn draw(turn: &mut Turn, page: Id, gone: &[String], new: &[Stroke]) -> Result<(), Trouble> {
     let inside = turn.under(Some(page), false)?.into_iter();
     let mut drawings = inside.filter(|one| matches!(one.is, Is::Drawing { .. }));
     let first = drawings.next().map(|one| one.id);
@@ -534,12 +539,17 @@ pub fn draw(turn: &mut Turn, page: Id, keep: usize, new: &[Stroke]) -> Result<()
     for id in first.iter().chain(&others) {
         let bytes = turn.drawing(*id)?;
         let kept = lines(&bytes)?.into_iter();
-        // The look counts only what it was given.
-        let kept = kept.filter(|line| serde_json::from_str::<Stroke>(line).is_ok());
+        // One that can't be read stays: it isn't ours to throw away.
+        let kept = kept.filter(|line| {
+            let stroke = serde_json::from_str::<Kept<Stroke>>(line);
+            !stroke.is_ok_and(|stroke| gone.contains(&stroke.id))
+        });
         all.extend(kept.map(Into::into));
     }
-    all.truncate(keep.saturating_add(1));
-    all.extend(new.iter().filter_map(stroke_line));
+    // Never the same again, also when the last one was taken away.
+    let now = Timestamp::now().as_microsecond();
+    let new = new.iter().enumerate();
+    all.extend(new.filter_map(|(n, stroke)| stroke_line(format!("{now:x}-{n}"), stroke)));
     let bytes = all.join("\n") + "\n";
     match first {
         Some(id) if all.len() == 1 => turn.delete(id)?,
@@ -593,11 +603,12 @@ mod tests {
             on: None,
             points: vec![1.234, 5.678, 0.456],
         };
-        let line = stroke_line(&stroke).unwrap();
+        let line = stroke_line("a".into(), &stroke).unwrap();
         let bytes = format!("{DRAWING}\n{line}\nnonsense\n");
         let read = strokes(bytes.as_bytes()).unwrap();
         assert_eq!(read.len(), 1);
-        assert_eq!(read[0].points, [1.2, 5.7, 0.46]);
+        assert_eq!(read[0].id, "a");
+        assert_eq!(read[0].is.points, [1.2, 5.7, 0.46]);
         assert!(strokes(b"bombers drawing 2\n").is_err());
     }
 }

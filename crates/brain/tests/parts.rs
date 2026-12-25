@@ -5,7 +5,8 @@ mod installed;
 use jiff::Zoned;
 use jiff::civil::Date;
 use shared::parts::{
-    Account, Aim, BlockIs, Event, Habit, MOODS, Note, Order, Paid, Piece, Spot, Timing, Write,
+    Account, Aim, BlockIs, Event, Habit, MOODS, Note, Order, Paid, Pen, Piece, Spot, Stroke,
+    Timing, Write,
 };
 use shared::see::{See, Seen};
 use shared::{Ask, Locking, Secret, Tell};
@@ -202,6 +203,50 @@ fn a_link_follows_its_page_and_what_is_locked_is_nowhere() {
     });
     let n = window.say(|n| Ask::TakeBack { n, again: false });
     says(window.done(n).1.as_ref(), "Open what is locked first");
+}
+
+#[test]
+fn a_stroke_is_taken_away_and_what_was_drawn_after_it_stays() {
+    let pc = Pc::new();
+    let mut window = pc.window();
+    let at = Spot {
+        page: None,
+        order: Order::Last,
+    };
+    let page = Write::Note(Note::NewPage {
+        at,
+        name: "Plans".into(),
+    });
+    let page = write(&mut window, vec![page]).unwrap()[0].clone().unwrap();
+    window.say(|_| Ask::Sees(vec![See::Page { id: page.clone() }]));
+    let stroke = |width: f32| Stroke {
+        pen: Pen::Pen,
+        colour: None,
+        cover: 1.0,
+        width,
+        on: None,
+        points: vec![1.0, 2.0, 0.5],
+    };
+    let strokes = vec![stroke(1.0), stroke(2.0), stroke(3.0)];
+    let draw = Note::Draw {
+        page: page.clone(),
+        strokes,
+    };
+    write(&mut window, vec![Write::Note(draw)]).unwrap();
+    let drawn = |many: usize| {
+        move |seen: &Seen| match seen {
+            Seen::Page(Some(page)) if page.strokes.len() == many => Some(page.strokes.clone()),
+            _ => None,
+        }
+    };
+    let three = until(&mut window, drawn(3));
+    let undraw = Note::Undraw {
+        page,
+        strokes: vec![three[1].id.clone()],
+    };
+    write(&mut window, vec![Write::Note(undraw)]).unwrap();
+    let two = until(&mut window, drawn(2));
+    assert_eq!(two, [three[0].clone(), three[2].clone()]);
 }
 
 #[test]

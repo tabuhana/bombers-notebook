@@ -1,8 +1,12 @@
 //! Moods, and when they were felt.
 
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
 use jiff::civil::Date;
 use shared::Colour;
 use shared::parts::{Feel, Felt, Kept, Mood};
+use termina_core::handle;
 
 use super::set::{Keeps, Of, Set, clock, time};
 
@@ -43,6 +47,21 @@ pub fn first() -> Vec<Kept<Mood>> {
             },
         })
         .collect()
+}
+
+/// How many times each was felt, the most first. Of as many, the one that is first anyway.
+pub fn most(moods: &[Kept<Mood>], felt: &[Kept<Felt>]) -> Vec<(String, u32)> {
+    let mut times: BTreeMap<String, u32> = BTreeMap::new();
+    for name in felt.iter().flat_map(|felt| &felt.is.moods) {
+        *times.entry(handle(name)).or_default() += 1;
+    }
+    let of = |mood: &Kept<Mood>| times.get(&handle(&mood.is.name)).copied();
+    let all = moods.iter();
+    let mut most: Vec<_> = all
+        .map(|mood| (mood.id.clone(), of(mood).unwrap_or(0)))
+        .collect();
+    most.sort_by_key(|(_, times)| Reverse(*times));
+    most
 }
 
 pub fn came(id: &str) -> bool {

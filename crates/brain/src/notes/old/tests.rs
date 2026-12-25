@@ -4,7 +4,7 @@ use shared::parts::{Every, Feel, Felt, Meal, Todo, Weekday};
 use tempfile::TempDir;
 
 use super::*;
-use crate::notes::{fitness, habits_of, money_of};
+use crate::notes::{fitness, habits_of, money_of, moods_of};
 
 const TODAY: Date = date(2026, 6, 15);
 
@@ -151,6 +151,10 @@ fn moods_come_over_exactly_and_only_once() {
     assert_eq!(felt[0].time, None);
     assert_eq!(felt[1].note.as_deref(), Some("a = b\n\n[c] and, more"));
 
+    let most = pc.sees(|book| moods_of(book, book.ever())).most;
+    let id = |n: usize| all[n].id.clone();
+    assert_eq!(most, [(id(0), 2), (id(1), 1)]);
+
     let again = pc.brings();
     assert_eq!(count(&again, "days written down"), (3, 0, 3, 0));
     assert_eq!((again.came(), pc.felt().len(), moods().len()), (0, 3, 2));
@@ -272,9 +276,9 @@ fn what_is_here_already_isnt_written_over() {
     let report = pc.brings();
     assert_eq!(count(&report, "moods"), (2, 1, 0, 1));
     assert_eq!(pc.sees(|book| book.all::<Mood>())[0].is, mine);
-    assert!(pc.beside(BEFORE[0]).exists() && !pc.beside(BEFORE[1]).exists());
+    assert!(report.is_copied);
     // It is as it was before any of it.
-    let before = Things::open(&pc.beside(BEFORE[0])).unwrap();
+    let before = Things::open(&pc.beside(BEFORE)).unwrap();
     assert!(before.section_id(&["moods"]).unwrap().is_some());
     let kinds = before.section_id(&["moods", "kinds"]).unwrap().unwrap();
     assert_eq!(before.under(Some(kinds), false).unwrap().len(), 1);
@@ -618,9 +622,9 @@ fn a_drawing_becomes_a_page_that_is_drawn_on() {
             .strokes)
     });
     assert_eq!(strokes.len(), 2);
-    assert_eq!(strokes[0].points, [1.5, 2.0, 1.0, 3.0, 4.0, 0.25]);
+    assert_eq!(strokes[0].is.points, [1.5, 2.0, 1.0, 3.0, 4.0, 0.25]);
     let (soft, flow) = (0.0, 1.0);
-    assert_eq!(strokes[1].pen, shared::parts::Pen::Eraser { soft, flow });
+    assert_eq!(strokes[1].is.pen, shared::parts::Pen::Eraser { soft, flow });
     assert_eq!(count(&pc.brings(), "drawings"), (2, 0, 1, 1));
 }
 
