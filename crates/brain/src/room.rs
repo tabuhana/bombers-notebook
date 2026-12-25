@@ -18,6 +18,7 @@ use crate::asker::Asker;
 use crate::list::{DISCONNECT, Here, LOCK, LOCKS, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, list};
 use crate::lock::{Lock, NO_PIN, Tried};
 use crate::mixer::{Pressed, Sounds};
+use crate::music::{MUSIC, Player, Word};
 use crate::play_key::Playing;
 use crate::settings::{self, Kind, Settings};
 use crate::showing::Showing;
@@ -38,6 +39,8 @@ pub enum News {
     Tried(u64, u64, Tried),
     /// There is something new of what somebody has on the screen.
     Seen(See, Box<Seen>),
+    /// From the music player's own threads.
+    Music(Word),
     /// Something in the themes folder changed.
     Themes,
     /// Some were plugged in or out.
@@ -60,6 +63,7 @@ pub struct Room {
     speakers: Vec<Choice>,
     lock: Lock,
     showing: Showing,
+    player: Player,
     /// What everyone knows of them.
     mixer: Mixer,
     known_lock: shared::Lock,
@@ -94,6 +98,8 @@ type Trouble = Option<String>;
 
 const NEWER: &str = "A newer Bombers is already open";
 const OLDER: &str = "An older Bombers is still running. Open the new one, and it makes room";
+/// Nobody who connects has this number.
+const PLAYER: u64 = 0;
 const LOCKED: &str = "Bombers is locked";
 /// What can be done all the same while it is, since it shows nothing.
 const WHILE_LOCKED: &[&str] = &[
@@ -113,8 +119,10 @@ impl Room {
         let folder = home.folder.join("themes");
         let (themes, theme_troubles) = themes::all(&folder);
         let lock = Lock::open(Store::new(home), say.clone())?;
+        let player = Player::new(home, say.clone());
         let mut room = Self {
-            showing: Showing::new(home, say.clone(), lock.shown()),
+            showing: Showing::new(home, say.clone(), lock.shown(), player.pipe()),
+            player,
             settings: Settings::open(&home.folder)?,
             home: home.clone(),
             folder,
@@ -221,6 +229,7 @@ impl Room {
 
     fn quit(&mut self) {
         self.is_quitting = true;
+        self.player.pause();
         // It would only start the brain again.
         if let Some(mut coming) = self.window.take() {
             let _ = coming.kill();
@@ -263,9 +272,17 @@ impl Room {
                 let told = self.showing.heard(see, *seen);
                 self.tell_each(told);
             }
+            News::Music(word) => {
+                if let Some(((id, n), trouble)) = self.player.hear(word) {
+                    self.done.push((id, n, trouble));
+                }
+            }
             News::Themes => self.themes_changed = true,
             News::Speakers => self.speakers_changed = true,
-            News::Press(press) => self.pass_press(self.sounds.press(press)),
+            News::Press(press) => {
+                let press = self.sounds.press(press);
+                self.pass_press(press);
+            }
             News::Open => self.notice = self.show(),
             News::Quit => self.quit(),
         }
@@ -301,7 +318,14 @@ impl Room {
             let told = self.showing.lock(self.known_lock.clone());
             self.tell_each(told);
         }
+        // It never has others make way, so there is nobody to press for.
+        self.sounds
+            .said(PLAYER, self.player.sound().into_iter().collect());
         let mixer = self.mix();
+        self.player.level(mixer.plays_at(MUSIC));
+        let speakers = self.speakers_here().to_owned();
+        self.player.speakers(&speakers);
+        self.tell_music();
         if mixer != self.mixer {
             if heard(&mixer) != heard(&self.mixer) {
                 self.tell_lists();
@@ -341,6 +365,10 @@ impl Room {
                 }
                 return;
             }
+            Ask::Tune { n, to } => match self.player.tune((id, n), to) {
+                Some(trouble) => (n, trouble),
+                None => return,
+            },
             Ask::WeatherAt { n, town } => (n, self.showing.pick(town).err()),
             Ask::Do { n, what } => match self.does(id, n, &what) {
                 Some(trouble) => (n, trouble),
@@ -421,6 +449,10 @@ impl Room {
         }
         if self.in_use.is_none() {
             self.lock.close();
+            // Without the background, closing the window closes all of it.
+            if !self.has_icon() {
+                self.player.pause();
+            }
         }
         let left = self
             .waiting
@@ -485,15 +517,36 @@ impl Room {
         }
     }
 
-    fn pass_press(&self, press: Option<Pressed>) {
-        if let Some((who, id, press)) = press {
-            self.tell(who, Tell::Press { id, press });
+    fn pass_press(&mut self, press: Option<Pressed>) {
+        match press {
+            Some((PLAYER, _, press)) => self.player.press(press),
+            Some((who, id, press)) => self.tell(who, Tell::Press { id, press }),
+            None => {}
         }
     }
 
-    fn pass_presses(&self, presses: Vec<Pressed>) {
+    fn pass_presses(&mut self, presses: Vec<Pressed>) {
         for press in presses {
             self.pass_press(Some(press));
+        }
+    }
+
+    /// Unplugged, it is whichever Windows uses until they are back.
+    fn speakers_here(&self) -> &str {
+        let chosen = self.settings.speakers();
+        let here = self.speakers.iter().find(|one| one.id == chosen);
+        here.map_or(settings::USUAL, |one| &one.id)
+    }
+
+    fn tell_music(&mut self) {
+        let new = self.player.changed();
+        for see in [See::Music, See::Songs, See::Stations] {
+            if self.showing.asks_player(&see, new.contains(&see))
+                && let Some(seen) = self.player.seen(&see)
+            {
+                let told = self.showing.heard(see, seen);
+                self.tell_each(told);
+            }
         }
     }
 
@@ -566,6 +619,9 @@ impl Room {
         match ask {
             Ask::WeatherAt { n, .. } => {
                 return (!lock.shows(See::Weather.section())).then_some(*n);
+            }
+            Ask::Tune { n, .. } => {
+                return (!lock.shows(See::Music.section())).then_some(*n);
             }
             _ if lock.shows_anything() => return None,
             _ => {}
@@ -815,8 +871,8 @@ mod tests {
         Room::open(&Home::new(folder.into()).unwrap(), say).unwrap()
     }
 
-    #[test]
-    fn the_first_thing_anyone_hears_is_everything() {
+    #[tokio::test]
+    async fn the_first_thing_anyone_hears_is_everything() {
         let folder = tempfile::tempdir().unwrap();
         let mut room = open(folder.path());
         let (one, _heard) = unbounded_channel();
@@ -835,8 +891,8 @@ mod tests {
         assert!(matches!(hears.try_recv(), Ok(Tell::State(_))));
     }
 
-    #[test]
-    fn with_nobody_there_it_stays_only_in_the_background() {
+    #[tokio::test]
+    async fn with_nobody_there_it_stays_only_in_the_background() {
         let folder = tempfile::tempdir().unwrap();
         let mut room = open(folder.path());
         assert!(room.has_icon() && room.is_needed());

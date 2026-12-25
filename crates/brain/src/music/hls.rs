@@ -189,7 +189,9 @@ fn take(piece: Vec<u8>) -> Option<(Vec<u8>, &'static str)> {
         return ts::music(&piece);
     }
     if piece.get(4..8).is_some_and(|kind| {
-        [b"styp", b"moof", b"sidx", b"ftyp", b"emsg"].iter().any(|is| kind == *is)
+        [b"styp", b"moof", b"sidx", b"ftyp", b"emsg"]
+            .iter()
+            .any(|is| kind == *is)
     }) {
         return Some((piece, "audio/mp4"));
     }

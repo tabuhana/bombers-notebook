@@ -137,7 +137,13 @@ mod tests {
         let found = tracks(serde_json::from_str(said).unwrap());
         let read: Vec<_> = found
             .iter()
-            .map(|one| (one.song.title.as_str(), one.song.by.as_str(), one.from.as_str()))
+            .map(|one| {
+                (
+                    one.song.title.as_str(),
+                    one.song.by.as_str(),
+                    one.from.as_str(),
+                )
+            })
             .collect();
         assert_eq!(
             read,

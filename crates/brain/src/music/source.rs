@@ -133,7 +133,9 @@ impl Source {
 
     /// Gives where it really is now.
     pub fn seek(&mut self, seconds: f64) -> Option<f64> {
-        let end = self.length.map_or(f64::MAX, |length| (length - 0.1).max(0.0));
+        let end = self
+            .length
+            .map_or(f64::MAX, |length| (length - 0.1).max(0.0));
         let time = Time::try_from_secs_f64(seconds.clamp(0.0, end))?;
         let to = SeekTo::Time {
             time,
@@ -170,7 +172,10 @@ impl Reads {
 
 fn reads(format: &dyn FormatReader) -> Result<(Reads, u32, Option<TimeBase>), Trouble> {
     let track = format.default_track(TrackType::Audio).ok_or(NO_MUSIC)?;
-    let params = track.codec_params.as_ref().and_then(|params| params.audio());
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio());
     let params: &AudioCodecParameters = params.ok_or(NO_MUSIC)?;
     let reads = if params.codec == CODEC_ID_AAC {
         let sides = params.channels.as_ref().map_or(2, |sides| sides.count());
@@ -226,9 +231,9 @@ mod tests {
     fn a_file_is_read_to_its_end_and_can_be_moved_in() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("one.wav");
-        let tone = (0..44_100 * 2).map(|n| {
+        let tone = (0..44_100 * 2).flat_map(|n| {
             let turn = f64::from(n) * 440.0 * std::f64::consts::TAU / 44_100.0;
-            (turn.sin() * 9_000.0) as i16
+            [(turn.sin() * 9_000.0) as i16; 2]
         });
         let tone: Vec<i16> = tone.collect();
         std::fs::write(&file, wav(&tone, 44_100)).unwrap();

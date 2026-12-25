@@ -33,6 +33,7 @@ use tokio::sync::watch;
 use tokio::time::sleep;
 
 use crate::room::News;
+use crate::settings::USUAL;
 use out::Out;
 pub use pipe::Pipe;
 use song::{Heard, Order, Playing, Start};
@@ -142,6 +143,7 @@ struct Deck {
     say: UnboundedSender<News>,
     runtime: Handle,
     count: u64,
+    speakers: String,
     /// The song that is being read. It ends when these are dropped.
     playing: Option<(mpsc::Sender<Order>, watch::Sender<()>)>,
 }
@@ -229,6 +231,7 @@ impl Player {
                 say,
                 runtime: Handle::current(),
                 count: 0,
+                speakers: USUAL.into(),
                 playing: None,
             },
             stations: Vec::new(),
@@ -244,17 +247,16 @@ impl Player {
         self.deck.pipe.clone()
     }
 
-    pub fn is_playing(&self) -> bool {
-        self.now.is_playing
-    }
-
     /// From 0 to 1.
     pub fn level(&self, level: f64) {
         self.deck.pipe.level(level as f32);
     }
 
-    pub fn speakers(&self, id: String) {
-        self.deck.out.speakers(id);
+    pub fn speakers(&mut self, id: &str) {
+        if self.deck.speakers != id {
+            self.deck.speakers = id.into();
+            self.deck.out.speakers(id.into());
+        }
     }
 
     /// What it is in the mixer, while there is something to play.
@@ -334,10 +336,9 @@ impl Player {
                     return Some(Some(NOTHING.into()));
                 }
                 self.read(&list);
-                self.kept.list = list;
+                (self.kept.list, self.kept.index) = (list, Some(from));
                 self.put_in_order();
                 self.play(from, 0.0);
-                self.put_in_order();
                 self.change([See::Songs]);
                 None
             }
@@ -542,18 +543,21 @@ impl Player {
             if let Some(next) = next.filter(|_| self.now.broken < self.kept.list.len()) {
                 return self.comes(next);
             }
-            // The last bit of the one before it is still heard.
-            if let Some(song) = self.now.song {
-                let say = self.say.clone();
-                self.deck.runtime.spawn(async move {
-                    sleep(REST).await;
-                    let _ = say.send(News::Music(Word::Heard(Heard::Ended(song))));
-                });
-            }
+            self.ends_soon();
         } else if self.now.song == Some(song) {
             self.now.trouble = Some(why);
             self.end();
         }
+    }
+
+    /// Nothing comes any more, and the last bit is still heard.
+    fn ends_soon(&self) {
+        let Some(song) = self.now.song else { return };
+        let say = self.say.clone();
+        self.deck.runtime.spawn(async move {
+            sleep(REST).await;
+            let _ = say.send(News::Music(Word::Heard(Heard::Ended(song))));
+        });
     }
 
     /// The song that is on, as a station says it if it is one.
@@ -689,10 +693,10 @@ impl Player {
         let coming = self.now.coming.take();
         self.put_in_order();
         match (coming, self.kept.index) {
-            (Some((_, place)), Some(now)) if place == index => {
-                let next = self.next(false).unwrap_or(now);
-                self.comes(next);
-            }
+            (Some((_, place)), _) if place == index => match self.next(false) {
+                Some(next) => self.comes(next),
+                None => self.ends_soon(),
+            },
             (Some((song, place)), _) => self.now.coming = Some((song, moved(place))),
             (None, Some(now)) if is_on && was_playing => self.play(now, 0.0),
             _ => {}
@@ -829,5 +833,291 @@ fn song(title: &str) -> Song {
     Song {
         title: title.trim().into(),
         by: by.trim().into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::TAU;
+    use std::path::Path;
+
+    use super::*;
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+    use tokio::time::timeout;
+
+    /// Half as loud as it can be, on both sides.
+    pub fn tone(high: f64, rate: u32, seconds: f64) -> Vec<f32> {
+        let all = 0..(f64::from(rate) * seconds) as u32;
+        all.flat_map(|n| {
+            let turn = f64::from(n) * high * TAU / f64::from(rate);
+            [turn.sin() as f32 * 0.5; 2]
+        })
+        .collect()
+    }
+
+    /// How high the middle of it is, at the one rate.
+    pub fn pitch(samples: &[f32]) -> f64 {
+        let middle = &samples[samples.len() / 8 * 2..samples.len() / 8 * 6];
+        let left: Vec<f32> = middle.iter().step_by(2).copied().collect();
+        let ups = left.windows(2).enumerate();
+        let ups: Vec<f64> = ups
+            .filter(|(_, two)| two[0] < 0.0 && two[1] >= 0.0)
+            .map(|(n, two)| n as f64 + f64::from(two[0] / (two[0] - two[1])))
+            .collect();
+        let (first, last) = (ups[0], ups[ups.len() - 1]);
+        (ups.len() - 1) as f64 * f64::from(RATE) / (last - first)
+    }
+
+    /// A file with both sides.
+    pub fn wav(samples: &[i16], rate: u32) -> Vec<u8> {
+        let long = samples.len() as u32 * 2;
+        let mut all = b"RIFF".to_vec();
+        all.extend((36 + long).to_le_bytes());
+        all.extend(b"WAVEfmt ");
+        all.extend(16_u32.to_le_bytes());
+        all.extend([1, 0, 2, 0]);
+        all.extend(rate.to_le_bytes());
+        all.extend((rate * 4).to_le_bytes());
+        all.extend([4, 0, 16, 0]);
+        all.extend(b"data");
+        all.extend(long.to_le_bytes());
+        all.extend(samples.iter().flat_map(|one| one.to_le_bytes()));
+        all
+    }
+
+    struct Pc {
+        folder: tempfile::TempDir,
+        player: Player,
+        hears: UnboundedReceiver<News>,
+    }
+
+    impl Pc {
+        fn new() -> Self {
+            Self::with(tempfile::tempdir().unwrap())
+        }
+
+        fn with(folder: tempfile::TempDir) -> Self {
+            let (say, hears) = unbounded_channel();
+            let home = Home::new(folder.path().into()).unwrap();
+            let player = Player::new(&home, say);
+            Self {
+                folder,
+                player,
+                hears,
+            }
+        }
+
+        /// A song of so many seconds.
+        fn song(&self, name: &str, seconds: f64) -> String {
+            let samples = tone(440.0, RATE, seconds).into_iter();
+            let samples: Vec<i16> = samples.map(|one| (one * 9_000.0) as i16).collect();
+            let file = self.folder.path().join(name);
+            std::fs::write(&file, wav(&samples, RATE)).unwrap();
+            file.to_string_lossy().into_owned()
+        }
+
+        async fn until(&mut self, what: &str, is: impl Fn(&Player) -> bool) {
+            let wait = async {
+                while !is(&self.player) {
+                    if let Some(News::Music(word)) = self.hears.recv().await {
+                        self.player.hear(word);
+                    }
+                }
+            };
+            let long = Duration::from_secs(10);
+            timeout(long, wait)
+                .await
+                .unwrap_or_else(|_| panic!("{what}"));
+        }
+
+        fn tune(&mut self, to: Tune) {
+            assert_eq!(self.player.tune((1, 1), to), Some(None));
+        }
+
+        async fn add(&mut self, songs: &[String]) {
+            let long = self.player.kept.list.len() + songs.len();
+            assert!(
+                self.player
+                    .tune((1, 1), Tune::Add(songs.to_vec()))
+                    .is_none()
+            );
+            self.until("they are there", |player| player.kept.list.len() == long)
+                .await;
+        }
+
+        fn music(&self) -> Music {
+            let Some(Seen::Music(music)) = self.player.seen(&See::Music) else {
+                panic!("no music");
+            };
+            music
+        }
+    }
+
+    fn is_heard(player: &Player) -> bool {
+        player.now.is_playing && !player.now.is_loading
+    }
+
+    #[tokio::test]
+    async fn songs_play_one_after_the_other_and_then_it_ends() {
+        let mut pc = Pc::new();
+        assert!(pc.player.sound().is_none());
+        let songs = [pc.song("1.wav", 0.8), pc.song("2.wav", 0.8)];
+        pc.add(&songs).await;
+        assert!(!pc.player.sound().unwrap().is_playing);
+        pc.tune(Tune::Jump { index: 0 });
+        assert!(pc.music().is_loading);
+        pc.until("the first is heard", is_heard).await;
+        assert_eq!(pc.music().index, Some(0));
+        assert!((pc.music().now.unwrap().length.unwrap() - 0.8).abs() < 0.01);
+        pc.until("the second is heard", |player| {
+            is_heard(player) && player.kept.index == Some(1)
+        })
+        .await;
+        pc.until("it ends", |player| !player.now.is_playing).await;
+        // To play goes from the beginning again.
+        assert_eq!((pc.music().index, pc.music().position), (Some(0), 0.0));
+        assert_eq!(pc.music().trouble, None);
+    }
+
+    #[tokio::test]
+    async fn it_stands_still_while_it_is_paused_and_can_be_moved_in() {
+        let mut pc = Pc::new();
+        let song = pc.song("1.wav", 20.0);
+        pc.add(&[song]).await;
+        pc.player.press(Press::Play);
+        pc.until("it is heard", is_heard).await;
+        pc.tune(Tune::Seek { seconds: 12.0 });
+        pc.until("it is there", |player| player.position() >= 12.0)
+            .await;
+        pc.player.press(Press::Pause);
+        let at = pc.music().position;
+        assert!((12.0..14.0).contains(&at), "{at}");
+        sleep(Duration::from_millis(100)).await;
+        assert_eq!(pc.music().position, at);
+        pc.player.press(Press::Play);
+        sleep(Duration::from_millis(100)).await;
+        assert!(pc.music().position > at);
+        // Far in, it begins again instead of the one before.
+        pc.player.press(Press::Previous);
+        assert_eq!(pc.music().position, 0.0);
+    }
+
+    #[tokio::test]
+    async fn what_cant_be_played_makes_way_and_what_was_picked_says_why() {
+        let mut pc = Pc::new();
+        let (good, bad) = (pc.song("1.wav", 0.6), pc.song("2.wav", 0.1));
+        let last = pc.song("3.wav", 0.6);
+        pc.add(&[good, bad.clone(), last]).await;
+        std::fs::remove_file(bad).unwrap();
+        pc.tune(Tune::Jump { index: 0 });
+        pc.until("the last is heard", |player| {
+            is_heard(player) && player.kept.index == Some(2)
+        })
+        .await;
+        pc.tune(Tune::Jump { index: 1 });
+        pc.until("it stops", |player| !player.now.is_playing).await;
+        assert!(pc.music().trouble.is_some());
+        assert_eq!(pc.music().index, Some(1));
+    }
+
+    #[tokio::test]
+    async fn mixed_every_song_still_comes_once() {
+        let mut pc = Pc::new();
+        let songs: Vec<String> = (0..30)
+            .map(|n| pc.song(&format!("{n}.wav"), 0.01))
+            .collect();
+        pc.add(&songs).await;
+        pc.player.kept.index = Some(4);
+        pc.tune(Tune::Shuffle(true));
+        let mut all = vec![4];
+        while let Some(next) = pc.player.after(all[all.len() - 1]) {
+            all.push(next);
+        }
+        assert!(!all.is_sorted());
+        all.sort_unstable();
+        assert!(all.into_iter().eq(0..30));
+        pc.tune(Tune::Shuffle(false));
+        assert_eq!(pc.player.next(false), Some(5));
+        pc.tune(Tune::Repeat(Repeat::One));
+        assert_eq!(pc.player.next(false), Some(4));
+        assert_eq!(pc.player.next(true), Some(5));
+        pc.player.kept.index = Some(29);
+        assert_eq!(pc.player.next(true), Some(0));
+        pc.tune(Tune::Repeat(Repeat::Off));
+        assert_eq!(pc.player.next(true), None);
+        assert!(!pc.player.sound().unwrap().can.contains(&Press::Next));
+    }
+
+    #[tokio::test]
+    async fn a_song_can_go_from_the_list_also_the_one_that_is_on() {
+        let mut pc = Pc::new();
+        let songs = ["1.wav", "2.wav", "3.wav"].map(|name| pc.song(name, 5.0));
+        pc.add(&songs).await;
+        pc.tune(Tune::Jump { index: 1 });
+        pc.tune(Tune::Drop { index: 0 });
+        assert_eq!(pc.music().index, Some(0));
+        assert!(pc.music().is_playing);
+        pc.tune(Tune::Drop { index: 0 });
+        let music = pc.music();
+        assert!(music.is_playing && music.now.unwrap().from == songs[2]);
+        pc.tune(Tune::Drop { index: 0 });
+        assert!(pc.player.sound().is_none() && !pc.music().is_playing);
+        assert!(
+            pc.player
+                .tune((1, 1), Tune::Drop { index: 0 })
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn it_is_all_there_the_next_time_and_silent() {
+        let mut pc = Pc::new();
+        let song = pc.song("1.wav", 5.0);
+        pc.add(std::slice::from_ref(&song)).await;
+        let mut bands = vec![0.0; equal::BANDS];
+        bands[2] = 6.0;
+        pc.tune(Tune::Bands(bands.clone()));
+        pc.tune(Tune::Speed(1.5));
+        pc.player.press(Press::Play);
+        pc.until("it is heard", is_heard).await;
+        let Pc { folder, player, .. } = pc;
+        drop(player);
+        let pc = Pc::with(folder);
+        let music = pc.music();
+        assert_eq!(music.now.unwrap().from, song);
+        assert!(!music.is_playing);
+        assert_eq!((music.bands, music.speed), (bands, 1.5));
+        assert!(Path::new(&song).exists());
+    }
+
+    #[tokio::test]
+    async fn what_makes_no_sense_changes_nothing() {
+        let mut pc = Pc::new();
+        let wrong = [
+            Tune::Speed(9.0),
+            Tune::Bands(vec![1.0]),
+            Tune::Bands(vec![f32::NAN; equal::BANDS]),
+            Tune::Jump { index: 0 },
+            Tune::Play {
+                list: Vec::new(),
+                from: 0,
+            },
+        ];
+        let before = pc.player.kept.clone();
+        for wrong in wrong {
+            assert!(pc.player.tune((1, 1), wrong).unwrap().is_some());
+        }
+        assert_eq!(pc.player.kept, before);
+    }
+
+    #[test]
+    fn a_station_says_who_and_what_as_one() {
+        let said = song("Nujabes - Feather - Live");
+        assert_eq!(
+            (said.by.as_str(), said.title.as_str()),
+            ("Nujabes", "Feather - Live")
+        );
+        assert_eq!(song("News at nine").title, "News at nine");
     }
 }

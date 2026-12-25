@@ -17,13 +17,14 @@ cpal = "0.18"
 interprocess = { version = "2", features = ["tokio"] }
 notify = "9"
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }
+ringbuf = "0.5"
 rustfft = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 symphonia = { version = "0.6", features = ["aac", "alac", "isomp4", "mp3"] }
 sysinfo = { version = "0.40", default-features = false, features = ["disk", "system"] }
 tempfile = "3"
-tokio = { version = "1", features = ["io-util", "macros", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 toml = "1"
 tray-icon = "0.29"
 windows = "0.62"

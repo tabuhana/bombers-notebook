@@ -75,11 +75,7 @@ impl Filter {
         let wide = turn.sin() / (2.0 * SQRT_2);
         let all = 1.0 + wide / loud;
         let twice = -2.0 * turn.cos() / all;
-        self.now = [
-            (1.0 + wide * loud) / all,
-            twice,
-            (1.0 - wide * loud) / all,
-        ];
+        self.now = [(1.0 + wide * loud) / all, twice, (1.0 - wide * loud) / all];
         self.then = [twice, (1.0 - wide / loud) / all];
     }
 

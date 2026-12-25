@@ -12,6 +12,7 @@ mod list;
 mod lock;
 mod mixer;
 mod monitor;
+mod music;
 mod network;
 pub mod open;
 mod pin;

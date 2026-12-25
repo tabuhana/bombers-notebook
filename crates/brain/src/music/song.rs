@@ -108,10 +108,12 @@ impl<S: Fn(Heard) + Clone + Send + 'static> Playing<S> {
         };
         let mut source = Source::open(&from, &self.net, said)?;
         let from = (seconds > 0.0).then(|| source.seek(seconds)).flatten();
+        // It would soon be ahead of what there is.
+        let stretch = Stretch::new(if source.is_live { 1.0 } else { speed });
         let mut playing = Song {
             song,
             source,
-            stretch: Stretch::new(speed),
+            stretch,
             pipe: self.pipe,
             orders: self.orders,
             say: self.say,
@@ -204,12 +206,12 @@ impl<S: Fn(Heard)> Song<S> {
                 self.mark();
                 Ok(true)
             }
-            Ok(Order::Speed(speed)) => {
+            Ok(Order::Speed(speed)) if !self.source.is_live => {
                 self.stretch.speed(speed);
                 self.mark();
                 Ok(false)
             }
-            Ok(Order::Wake) | Err(RecvTimeoutError::Timeout) => Ok(false),
+            Ok(Order::Speed(_) | Order::Wake) | Err(RecvTimeoutError::Timeout) => Ok(false),
             Err(RecvTimeoutError::Disconnected) => Err(End::Gone),
         }
     }

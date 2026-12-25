@@ -92,7 +92,9 @@ fn is_numbered(name: &str) -> bool {
 }
 
 fn has(file: &Path, ends: &[&str]) -> bool {
-    let end = file.extension().map(|end| end.to_string_lossy().to_lowercase());
+    let end = file
+        .extension()
+        .map(|end| end.to_string_lossy().to_lowercase());
     end.is_some_and(|end| ends.contains(&end.as_str()))
 }
 
@@ -194,7 +196,21 @@ fn keep(picture: &[u8], covers: &Path) -> Option<String> {
     let end = match picture {
         [0xff, 0xd8, ..] => "jpg",
         [0x89, b'P', b'N', b'G', ..] => "png",
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "webp",
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => "webp",
         _ => return None,
     };
     let mut hasher = DefaultHasher::new();
@@ -211,9 +227,9 @@ fn keep(picture: &[u8], covers: &Path) -> Option<String> {
 
 fn beside(song: &Path) -> Option<String> {
     let folder = song.parent()?;
-    let all = PICTURES.iter().flat_map(|name| {
-        ["jpg", "jpeg", "png"].map(|end| folder.join(format!("{name}.{end}")))
-    });
+    let all = PICTURES
+        .iter()
+        .flat_map(|name| ["jpg", "jpeg", "png"].map(|end| folder.join(format!("{name}.{end}"))));
     let found = all.into_iter().find(|picture| picture.is_file())?;
     Some(found.to_string_lossy().into())
 }

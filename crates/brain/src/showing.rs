@@ -3,19 +3,24 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
 use serde::Deserialize;
 use shared::see::{See, Seen, Town};
 use shared::{Home, Lock, Tell};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::AbortHandle;
+use tokio::time::{MissedTickBehavior, interval};
 
+use crate::music::{BARS, Pipe, Spectrum};
 use crate::room::News;
 use crate::{monitor, weather};
 
 pub struct Showing {
     say: UnboundedSender<News>,
     weather: PathBuf,
+    music: Arc<Pipe>,
     /// By who looks.
     sees: BTreeMap<u64, BTreeSet<See>>,
     running: BTreeMap<See, Running>,
@@ -29,6 +34,8 @@ pub struct Showing {
 enum Running {
     Monitor(#[expect(dead_code, reason = "it is only kept")] monitor::Watch),
     Task(AbortHandle),
+    /// The room tells it, from the player.
+    Player,
     Pretend,
 }
 
@@ -37,6 +44,8 @@ enum Running {
 struct Pretend(Result<BTreeMap<See, Seen>, String>);
 
 const PRETEND: &str = "pretend.json";
+/// Between two pictures of the music.
+const PICTURE: Duration = Duration::from_millis(33);
 
 #[derive(Deserialize)]
 struct Pretended {
@@ -73,10 +82,11 @@ impl Drop for Running {
 }
 
 impl Showing {
-    pub fn new(home: &Home, say: UnboundedSender<News>, lock: Lock) -> Self {
+    pub fn new(home: &Home, say: UnboundedSender<News>, lock: Lock, music: Arc<Pipe>) -> Self {
         Self {
             say,
             weather: weather::file(&home.folder),
+            music,
             sees: BTreeMap::new(),
             running: BTreeMap::new(),
             known: BTreeMap::new(),
@@ -110,6 +120,12 @@ impl Showing {
         }
         self.known.insert(see.clone(), seen);
         self.for_everyone([&see])
+    }
+
+    /// Whether somebody looks at something the player has to tell. `is_new` when it has changed.
+    pub fn asks_player(&self, see: &See, is_new: bool) -> bool {
+        let is_players = matches!(self.running.get(see), Some(Running::Player));
+        is_players && (is_new || !self.known.contains_key(see))
     }
 
     /// What was closed is hidden, and what was opened comes.
@@ -160,26 +176,25 @@ impl Showing {
             .filter(|see| is_wanted(see) && !self.running.contains_key(see))
             .collect();
         for see in new {
-            if let Some(running) = self.run(see) {
-                self.running.insert(see.clone(), running);
-            }
+            let running = self.run(see);
+            self.running.insert(see.clone(), running);
         }
         self.known.retain(|see, _| self.running.contains_key(see));
     }
 
-    fn run(&self, see: &See) -> Option<Running> {
+    fn run(&self, see: &See) -> Running {
         let (say, of) = (self.say.clone(), see.clone());
         let say = move |seen| drop(say.send(News::Seen(of.clone(), Box::new(seen))));
         if let Some(pretend) = &self.pretend {
             say(pretend.of(see));
-            return Some(Running::Pretend);
+            return Running::Pretend;
         }
         let task = match see {
             See::Monitor => {
                 let say = move |looked: anyhow::Result<_>| {
                     say(looked.map_or_else(|why| Seen::Trouble(format!("{why:#}")), Seen::Monitor));
                 };
-                return Some(Running::Monitor(monitor::watch(say)));
+                return Running::Monitor(monitor::watch(say));
             }
             See::Weather => {
                 let file = self.weather.clone();
@@ -197,10 +212,24 @@ impl Showing {
                     say(found.map_or_else(Seen::Trouble, Seen::Towns));
                 })
             }
-            // Bombers can't play music yet.
-            See::Music | See::Spectrum => return None,
+            See::Music | See::Songs | See::Stations => return Running::Player,
+            See::Spectrum => {
+                let music = self.music.clone();
+                tokio::spawn(async move {
+                    say(Seen::Spectrum(vec![0.0; BARS]));
+                    let mut spectrum = Spectrum::default();
+                    let mut next = interval(PICTURE);
+                    next.set_missed_tick_behavior(MissedTickBehavior::Skip);
+                    loop {
+                        next.tick().await;
+                        if let Some(bars) = spectrum.look(&music.last()) {
+                            say(Seen::Spectrum(bars));
+                        }
+                    }
+                })
+            }
         };
-        Some(Running::Task(task.abort_handle()))
+        Running::Task(task.abort_handle())
     }
 }
 
@@ -220,7 +249,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let (say, hears) = unbounded_channel();
         let home = Home::new(folder.path().into()).unwrap();
-        (Showing::new(&home, say, Lock::default()), hears, folder)
+        let showing = Showing::new(&home, say, Lock::default(), Arc::default());
+        (showing, hears, folder)
     }
 
     fn weather_locked() -> Lock {
@@ -284,7 +314,7 @@ mod tests {
         std::fs::write(folder.path().join(PRETEND), said).unwrap();
         let (say, mut hears) = unbounded_channel();
         let home = Home::new(folder.path().into()).unwrap();
-        let mut showing = Showing::new(&home, say, Lock::default());
+        let mut showing = Showing::new(&home, say, Lock::default(), Arc::default());
         showing.said(1, vec![See::Spectrum, See::Monitor]);
         let mut seen = Vec::new();
         for _ in 0..2 {

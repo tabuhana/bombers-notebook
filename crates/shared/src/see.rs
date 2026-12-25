@@ -15,7 +15,11 @@ pub enum See {
     Towns {
         words: String,
     },
+    /// What is on, and how it is played.
     Music,
+    /// All that is on the list. Apart, because it can be long.
+    Songs,
+    Stations,
     /// How the music looks, 30 times a second.
     Spectrum,
     /// Once a second.
@@ -27,7 +31,7 @@ impl See {
     pub fn section(&self) -> &'static str {
         match self {
             See::Weather | See::Towns { .. } => "weather",
-            See::Music | See::Spectrum => "music",
+            See::Music | See::Songs | See::Stations | See::Spectrum => "music",
             See::Monitor => "monitor",
         }
     }
@@ -39,6 +43,8 @@ pub enum Seen {
     Weather(Weather),
     Towns(Vec<Town>),
     Music(Music),
+    Songs(Songs),
+    Stations(Stations),
     /// From low to high, each from 0 to 1.
     Spectrum(Vec<f32>),
     Monitor(Monitor),
@@ -123,23 +129,39 @@ pub enum Sky {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Music {
+    /// A station that says its songs has the song here, and its own name as the album.
     pub now: Option<Track>,
+    /// Which one it is on the list.
+    pub index: Option<usize>,
     pub is_playing: bool,
+    /// It should play, and isn't heard yet.
+    pub is_loading: bool,
+    /// A station, or anything else without an end. It can't be moved in.
+    pub is_live: bool,
     /// Why it is silent, when it should play.
     pub trouble: Option<String>,
     /// How far it is, in seconds, when `at` was said.
     pub position: f64,
     pub at: Option<Timestamp>,
-    pub list: Vec<Track>,
+    pub next: Option<Track>,
     pub shuffle: bool,
     pub repeat: Repeat,
     /// 1 is as it was made.
     pub speed: f32,
     /// Ten, from low to high, each from -12 to 12.
     pub bands: Vec<f32>,
-    /// What was last looked for among the stations.
-    pub stations: Vec<Track>,
-    /// Stations and songs the user keeps.
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Songs {
+    pub list: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Stations {
+    /// What was last looked for.
+    pub found: Vec<Track>,
+    /// The ones the user keeps, and songs too.
     pub kept: Vec<Track>,
 }
 

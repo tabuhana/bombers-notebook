@@ -163,7 +163,11 @@ fn take(buffer: &IMFMediaBuffer, to: &mut Vec<f32>) -> windows::core::Result<()>
 fn plain(rate: u32, sides: usize) -> Option<Vec<u8>> {
     let rate = RATES.iter().position(|known| *known == rate)? as u16;
     let sides = u16::try_from(sides).ok().filter(|sides| *sides <= 7)?;
-    Some(((2 << 11) | (rate << 7) | (sides << 3)).to_be_bytes().into())
+    Some(
+        ((2 << 11) | (rate << 7) | (sides << 3))
+            .to_be_bytes()
+            .into(),
+    )
 }
 
 #[cfg(test)]

@@ -14,6 +14,8 @@ use super::spectrum::LONG;
 const HOLDS: usize = RATE as usize;
 /// How much louder or quieter from one pair to the next: all of it in 20 ms, or it clicks.
 const EASE: f32 = 50.0 / RATE as f32;
+/// Gone in about 10 ms.
+const FADES: f32 = 0.985;
 
 /// Samples are counted from when it was made, both sides together.
 pub struct Pipe {
@@ -41,6 +43,10 @@ struct Out {
     from: HeapCons<f32>,
     level: f32,
     equal: Equal,
+    /// The last pair that was heard.
+    last: [f32; 2],
+    /// Where one sound stops and another begins, how far apart they are. It fades, or it clicks.
+    apart: [f32; 2],
 }
 
 impl Default for Pipe {
@@ -56,6 +62,8 @@ impl Default for Pipe {
                 from,
                 level: 0.0,
                 equal: Equal::default(),
+                last: [0.0; 2],
+                apart: [0.0; 2],
             }),
             skip: AtomicU64::new(0),
             heard: AtomicU64::new(0),
@@ -150,9 +158,13 @@ impl Pipe {
         let behind = self.skip.load(Ordering::Acquire).saturating_sub(heard);
         heard += out.from.skip(behind as usize) as u64;
         let is_on = self.is_on();
+        // Which pair doesn't go on from the one before it.
+        let begins = (behind > 0).then_some(0);
+        let mut ends = None;
         if is_on || out.level > 0.0 {
             let read = out.from.pop_slice(to);
             heard += read as u64;
+            ends = (read < to.len()).then_some(read / 2);
             let load = |band: &AtomicU32| f32::from_bits(band.load(Ordering::Acquire));
             out.equal.set(std::array::from_fn(|n| load(&self.bands[n])));
             out.equal.change(&mut to[..read]);
@@ -163,7 +175,17 @@ impl Pipe {
             false => 0.0,
         };
         let mut at = self.last_at.load(Ordering::Acquire);
-        for pair in to.chunks_exact_mut(2) {
+        for (n, pair) in to.chunks_exact_mut(2).enumerate() {
+            let is_new = Some(n) == begins || Some(n) == ends;
+            for ((sample, last), apart) in pair.iter_mut().zip(&mut out.last).zip(&mut out.apart) {
+                *apart = if is_new {
+                    *last - *sample
+                } else {
+                    *apart * FADES
+                };
+                *sample += *apart;
+                *last = *sample;
+            }
             let one = f32::midpoint(pair[0], pair[1]);
             self.last[at % LONG].store(one.to_bits(), Ordering::Relaxed);
             at = (at + 1) % LONG;
@@ -224,16 +246,23 @@ mod tests {
     #[test]
     fn another_song_is_heard_at_once_and_the_one_after_it_after_it() {
         let pipe = playing();
-        pipe.write(1, &[0.1; 100]).unwrap();
+        pipe.write(1, &[-0.5; 8_000]).unwrap();
+        read(&pipe, 4_000);
         pipe.begin(2, false);
         assert_eq!(pipe.write(1, &[0.1; 100]), None);
-        pipe.write(2, &[0.2; 10]).unwrap();
+        pipe.write(2, &[0.2; 4_000]).unwrap();
         pipe.begin(3, true);
-        pipe.write(3, &[0.3; 10]).unwrap();
-        let heard = read(&pipe, 24);
-        assert_eq!(heard[..10], [0.2; 10]);
-        assert_eq!(heard[10..20], [0.3; 10]);
-        assert_eq!(heard[20..], [0.0; 4]);
+        pipe.write(3, &[0.3; 4_000]).unwrap();
+        let heard = read(&pipe, 12_000);
+        let is = |at: usize, loud: f32| assert!((heard[at] - loud).abs() < 0.001, "{at}");
+        is(3_999, 0.2);
+        is(4_000, 0.3);
+        is(7_999, 0.3);
+        is(11_999, 0.0);
+        // Neither the change nor the end is a jump.
+        assert!((heard[0] + 0.5).abs() < 0.001);
+        let ends = heard[7_990..].windows(3).map(|step| step[0] - step[2]);
+        assert!(ends.fold(0.0, f32::max) < 0.01);
     }
 
     #[test]

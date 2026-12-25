@@ -210,7 +210,10 @@ enum Body {
 }
 
 enum Found {
-    Answer { address: String, answer: Box<Answer> },
+    Answer {
+        address: String,
+        answer: Box<Answer>,
+    },
     /// It comes in pieces, with a list of them.
     Pieces { address: String },
 }
@@ -503,10 +506,13 @@ mod tests {
                 let read = line.read(&mut asked).await.unwrap();
                 let asked = String::from_utf8_lossy(&asked[..read]).to_lowercase();
                 let from = asked.split("range: bytes=").nth(1);
-                let from: usize = from.map_or(0, |from| {
-                    from.split('-').next().unwrap().parse().unwrap()
-                });
-                let status = if from > 0 { "206 Partial Content" } else { "200 OK" };
+                let from: usize =
+                    from.map_or(0, |from| from.split('-').next().unwrap().parse().unwrap());
+                let status = if from > 0 {
+                    "206 Partial Content"
+                } else {
+                    "200 OK"
+                };
                 let head = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: audio/mpeg\r\nAccept-Ranges: bytes\r\n\
                      Content-Length: {}\r\nConnection: close\r\n\r\n",
