@@ -1,5 +1,7 @@
 //! What a look can show that Bombers knows: the parts, the music, the weather and this PC.
 
+use std::collections::BTreeMap;
+
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use serde::{Deserialize, Serialize};
@@ -42,6 +44,11 @@ pub enum See {
     Clock,
     /// When each game was last played.
     Played,
+    /// Something that is the same for everybody and comes from Astral, such as `game/chess` or
+    /// `fuse`. Whoever looks has it fetched, and has to go on looking for as long as it is open.
+    Fetched {
+        thing: String,
+    },
     /// Every page there is.
     Pages,
     /// One of them, by its id.
@@ -85,6 +92,11 @@ impl See {
             See::Money { .. } => MONEY,
             See::Clock => CLOCK,
             See::Played => GAMES,
+            See::Fetched { thing } => match thing.split('/').next() {
+                Some("game" | "console") => GAMES,
+                Some("weather") => "weather",
+                _ => EVERYTHING,
+            },
             See::Pages | See::Page { .. } | See::Found { .. } => NOTEBOOK,
             See::Meant { .. } => EVERYTHING,
             See::Weather | See::WeatherMap | See::Towns { .. } => "weather",
@@ -106,6 +118,7 @@ pub enum Seen {
     Clock(Clock),
     /// The last one first.
     Played(Vec<Played>),
+    Fetched(Fetched),
     Pages(Pages),
     /// None when it is gone.
     Page(Option<Page>),
@@ -134,6 +147,19 @@ pub struct Played {
     /// When it was opened or closed last.
     pub at: Timestamp,
     pub is_open: bool,
+}
+
+/// It is here, or on its way, or it isn't and says why. Nothing of these is before the first word.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Fetched {
+    /// Where it is, once it is whole. Only to read and run: what the user makes is never in it.
+    pub folder: Option<String>,
+    /// The folders of all that it needs, by what they are.
+    pub needs: BTreeMap<String, String>,
+    /// How many bytes are here, of how many.
+    pub far: Option<(u64, u64)>,
+    /// Why it isn't coming, in one line. It is tried again by itself.
+    pub trouble: Option<String>,
 }
 
 // Weather. It has to say "Weather data by Open-Meteo.com" near it, with a link there: that is what
@@ -179,7 +205,10 @@ pub struct WeatherMap {
     pub hours: Vec<Timestamp>,
     /// For each of the hours, row by row: millimetres in the hour before it.
     pub rain: Vec<Vec<f32>>,
+    /// None yet the first time: they come from Astral.
     pub lines: Vec<Outline>,
+    /// Why there are none, in one line.
+    pub no_lines: Option<String>,
 }
 
 /// One line under the rain.

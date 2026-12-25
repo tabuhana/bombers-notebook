@@ -11,6 +11,7 @@ mod clock;
 mod confirm;
 pub mod desktop;
 mod keys;
+mod library;
 mod list;
 mod lock;
 mod mixer;

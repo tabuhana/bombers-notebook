@@ -345,6 +345,7 @@ impl Shelf {
             }
             See::Clock
             | See::Played
+            | See::Fetched { .. }
             | See::Weather
             | See::WeatherMap
             | See::Towns { .. }

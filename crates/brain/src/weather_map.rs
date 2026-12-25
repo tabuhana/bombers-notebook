@@ -3,14 +3,16 @@
 //! there are few, and one map is good for an hour.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
-use shared::see::{Town, WeatherMap};
+use shared::see::{Fetched, Town, WeatherMap};
 use tokio::time::sleep;
 
+use crate::library::Library;
 use crate::outlines::{self, Within};
 use crate::weather::{self, Trouble};
 
@@ -36,8 +38,59 @@ fn file(home: &Path) -> PathBuf {
     home.join("weather-map.json")
 }
 
-/// Says it at once and whenever there is a newer one, until it is stopped.
-pub async fn keep_up(home: PathBuf, say: impl Fn(Result<WeatherMap, Trouble>)) {
+/// The rain and what is under it, whichever is there first.
+#[derive(Default)]
+struct Shown {
+    map: Option<WeatherMap>,
+    land: Fetched,
+}
+
+impl Shown {
+    fn all(&self) -> Option<WeatherMap> {
+        let mut map = self.map.clone()?;
+        map.no_lines.clone_from(&self.land.trouble);
+        if let Some(folder) = &self.land.folder {
+            let within = Within {
+                north: map.north,
+                south: map.south,
+                west: map.west,
+                east: map.east,
+            };
+            match std::fs::read(Path::new(folder).join(outlines::FILE)) {
+                Ok(file) => map.lines = outlines::within(&file, within),
+                Err(why) => map.no_lines = Some(format!("The land can't be read: {why}")),
+            }
+        }
+        Some(map)
+    }
+}
+
+/// Says it at once and whenever there is something newer, until it is stopped.
+pub async fn keep_up(home: PathBuf, library: &Library, say: impl Fn(Result<WeatherMap, Trouble>)) {
+    let shown = Mutex::new(Shown::default());
+    let change = |to: &dyn Fn(&mut Shown)| {
+        let mut shown = shown.lock().unwrap_or_else(PoisonError::into_inner);
+        to(&mut shown);
+        let map = shown.all();
+        drop(shown);
+        if let Some(map) = map {
+            say(Ok(map));
+        }
+    };
+    let rain = rain(home, |found| match found {
+        Ok(map) => change(&|shown| shown.map = Some(map.clone())),
+        Err(why) => say(Err(why)),
+    });
+    let land = library.keep_up(outlines::THING, |land| {
+        // How far it is says nothing on a map.
+        if land.far.is_none() {
+            change(&|shown| shown.land = land.clone());
+        }
+    });
+    tokio::join!(rain, land);
+}
+
+async fn rain(home: PathBuf, say: impl Fn(Result<WeatherMap, Trouble>)) {
     let town = match weather::town(&weather::file(&home)) {
         Ok(town) => town,
         Err(why) => return say(Err(why)),
@@ -151,12 +204,6 @@ fn read(town: &Town, said: &[Said], at: Timestamp) -> Option<WeatherMap> {
     });
     let points = points(town);
     let (first, last) = (points.first()?, points.last()?);
-    let lines = outlines::within(Within {
-        north: first.0,
-        south: last.0,
-        west: first.1,
-        east: last.1,
-    });
     Some(WeatherMap {
         town: town.clone(),
         at,
@@ -166,7 +213,8 @@ fn read(town: &Town, said: &[Said], at: Timestamp) -> Option<WeatherMap> {
         west: first.1,
         east: last.1,
         rain: rain.collect::<Option<_>>()?,
-        lines,
+        lines: Vec::new(),
+        no_lines: None,
         hours,
     })
 }
@@ -225,7 +273,21 @@ mod tests {
         );
         assert_eq!(map.hours[0].to_string(), "2026-12-25T14:00:00Z");
         assert!(map.east > 180.0, "it goes on past the date line");
-        assert!(map.lines.iter().any(|line| line.of == OutlineOf::Shore));
+        let folder = tempfile::tempdir().unwrap();
+        let land = outlines::tests::file(0, &[(-18, 178), (-19, 179)]);
+        std::fs::write(folder.path().join(outlines::FILE), land).unwrap();
+        let mut shown = Shown::default();
+        assert!(shown.all().is_none());
+        shown.map = Some(map.clone());
+        shown.land.trouble = Some("Not yet".into());
+        let all = shown.all().unwrap();
+        assert!(all.lines.is_empty() && all.no_lines.is_some() && all.rain == map.rain);
+        shown.land = Fetched {
+            folder: Some(folder.path().to_string_lossy().into_owned()),
+            ..Fetched::default()
+        };
+        let all = shown.all().unwrap();
+        assert!(all.lines[0].of == OutlineOf::Shore && all.no_lines.is_none());
         assert!(read(&at, &said(&[Some(1.0)]), Timestamp::UNIX_EPOCH).is_none());
         assert!(read(&at, &said(&[None, None])[1..], Timestamp::UNIX_EPOCH).is_none());
     }

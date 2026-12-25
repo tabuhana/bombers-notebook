@@ -1,9 +1,11 @@
-//! The shores, lakes and borders under the rain map. They come with Bombers, so nobody hears
-//! where the user looks. `scripts/outlines.py` makes the file and says how it is written.
+//! The shores, lakes and borders under the rain map. The file has the whole world, so nobody
+//! hears where the user looks. `scripts/outlines.py` makes it and says how it is written.
 
 use shared::see::{Outline, OutlineOf};
 
-const ALL: &[u8] = include_bytes!("../outlines.bin");
+/// What it is in Astral's library, and the file in there.
+pub const THING: &str = "weather/outlines";
+pub const FILE: &str = "outlines.bin";
 /// Parts of a degree.
 const FINE: f64 = 500.0;
 /// Of the map's width and height. Nobody sees less.
@@ -62,15 +64,15 @@ impl Reads<'_> {
     }
 }
 
-/// All that can be seen there. A line goes on to its next point outside.
-pub fn within(map: Within) -> Vec<Outline> {
+/// All of the file that can be seen there. A line goes on to its next point outside.
+pub fn within(file: &[u8], map: Within) -> Vec<Outline> {
     // The other side of the date line is the same place a whole turn away.
     let turns = [-360.0, 0.0, 360.0].into_iter();
     let turns: Vec<f64> = turns
         .filter(|turn| map.west <= 180.0 + turn && map.east >= turn - 180.0)
         .collect();
     let mut found = Vec::new();
-    let mut reads = Reads(ALL);
+    let mut reads = Reads(file);
     while let Some((of, line)) = reads.line() {
         for turn in &turns {
             let turned: Vec<_> = line.iter().map(|at| (at.0, at.1 + turn)).collect();
@@ -110,48 +112,64 @@ fn seen(map: Within, of: OutlineOf, line: &[(f64, f64)], found: &mut Vec<Outline
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    fn around(north: f64, east: f64) -> Vec<Outline> {
-        within(Within {
-            north: north + 1.5,
-            south: north - 1.5,
+    fn number(value: i64) -> Vec<u8> {
+        let mut folded = if value < 0 { -value * 2 - 1 } else { value * 2 };
+        let mut said = Vec::new();
+        while folded > 127 {
+            said.push((folded & 127 | 128) as u8);
+            folded >>= 7;
+        }
+        said.push(folded as u8);
+        said
+    }
+
+    /// One line, in degrees.
+    pub fn file(of: u8, line: &[(i64, i64)]) -> Vec<u8> {
+        let mut said = vec![of];
+        said.extend(number(line.len() as i64));
+        let mut before = (0, 0);
+        for at in line {
+            said.extend(number((at.0 - before.0) * FINE as i64));
+            said.extend(number((at.1 - before.1) * FINE as i64));
+            before = *at;
+        }
+        said
+    }
+
+    fn around(file: &[u8], north: f64, east: f64) -> Vec<Outline> {
+        let map = Within {
+            north: north + 2.0,
+            south: north - 2.0,
             west: east - 2.0,
             east: east + 2.0,
-        })
+        };
+        within(file, map)
     }
 
     #[test]
-    fn the_whole_file_is_read_and_every_line_is_on_the_earth() {
-        let mut reads = Reads(ALL);
-        let mut many = 0;
-        while let Some((_, line)) = reads.line() {
-            many += 1;
-            assert!(line.len() > 1);
-            let is_there = |at: &(f64, f64)| at.0.abs() <= 90.0 && at.1.abs() <= 180.0;
-            assert!(line.iter().all(is_there));
-        }
-        assert!(reads.0.is_empty() && many > 30_000, "{many}");
-    }
-
-    #[test]
-    fn a_town_has_what_is_around_it() {
-        let has = |all: &[Outline], of| all.iter().any(|line| line.of == of);
-        let geneva = around(46.2, 6.1);
-        assert!(has(&geneva, OutlineOf::Border) && has(&geneva, OutlineOf::Lake));
-        assert!(!has(&geneva, OutlineOf::Shore));
-        assert!(has(&around(34.1, 74.8), OutlineOf::Disputed));
-        assert!(around(0.0, -35.0).is_empty(), "it is only sea there");
+    fn only_what_is_around_the_town_is_there_and_goes_on_to_the_next_point() {
+        let mut all = file(0, &[(40, 0), (44, 0), (46, 0), (50, 0), (60, 0)]);
+        all.extend(file(3, &[(-70, 100), (-71, 101)]));
+        let found = around(&all, 45.0, 1.0);
+        let points = vec![(0.25, 1.75), (0.25, 0.75), (0.25, 0.25), (0.25, -0.75)];
+        let of = OutlineOf::Shore;
+        assert_eq!(found, [Outline { of, points }]);
+        assert_eq!(around(&all, -70.0, 100.0)[0].of, OutlineOf::Disputed);
+        assert!(around(&all, 0.0, -35.0).is_empty());
+        // Half a file is half the lines, never a wrong one.
+        assert!(around(&all[..all.len() - 1], -70.0, 100.0).is_empty());
     }
 
     #[test]
     fn past_the_date_line_it_is_the_same_place() {
-        let (one, other) = (around(-17.0, 180.0), around(-17.0, -180.0));
-        assert!(!one.is_empty());
+        let mut all = file(1, &[(-17, 179), (-18, 180)]);
+        all.extend(file(1, &[(-18, -180), (-17, -179)]));
+        let (one, other) = (around(&all, -17.0, 180.0), around(&all, -17.0, -180.0));
         assert_eq!(one, other);
-        let is_right = |line: &Outline| line.points.iter().any(|at| at.0 > 0.5);
-        let is_left = |line: &Outline| line.points.iter().any(|at| at.0 < 0.5);
-        assert!(one.iter().any(is_right) && one.iter().any(is_left));
+        assert_eq!(one[0].points, [(0.25, 0.5), (0.5, 0.75)]);
+        assert_eq!(one[1].points, [(0.5, 0.75), (0.75, 0.5)]);
     }
 }

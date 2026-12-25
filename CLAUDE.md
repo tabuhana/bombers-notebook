@@ -157,8 +157,12 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - A drawing is what was done, in turn. An eraser and a fill only know what was drawn before them, never the text.
 - When a game was last played is known from its sound, which is there for as long as it is open.
 - Every point of the rain map counts as a question to Open-Meteo, which gives 600 a minute for free and only to programs
-  without ads or subscriptions. So it has few points and is good for an hour. The land under it is `outlines.bin`, made
-  from Natural Earth (public domain) by `scripts/outlines.py`, so no map is ever asked for online.
+  without ads or subscriptions. So it has few points and is good for an hour. The land under it is `weather/outlines` in
+  Astral's library, made from Natural Earth (public domain) by `scripts/outlines.py`. It is the whole world, so nobody
+  hears where the user looks.
+- What is the same for everybody and isn't needed to start comes from Astral, through `library.rs` and nothing else.
+  `cup get` fetches and checks it. Each version has a folder of its own that never changes, since Windows moves no folder
+  while something in it is open. Nothing of the user's is ever kept in there: it is cleared when the disk gets full.
 - A timer is an end, never a count, so a PC that slept is right at once. A reminder that was missed rings once.
 - The look shows what rang, and Windows does too while the user is in another program. While Clock is locked nobody
   is told what it was.

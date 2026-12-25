@@ -1,6 +1,6 @@
-"""Makes crates/brain/outlines.bin, the shores, lakes and borders under the rain map.
+"""Makes outlines.bin, the shores, lakes and borders under the rain map.
 
-    python -I scripts/outlines.py <folder with the four zips> crates/brain/outlines.bin
+    python -I scripts/outlines.py <folder with the four zips> <where>/outlines.bin
 
 They are Natural Earth's, in the public domain, from https://naciscdn.org/naturalearth/10m:
 physical/ne_10m_coastline.zip, physical/ne_10m_lakes.zip,

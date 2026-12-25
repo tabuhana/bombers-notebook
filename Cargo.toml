@@ -27,7 +27,7 @@ termina-core = { path = "../termina/crates/core" }
 symphonia = { version = "0.6", features = ["aac", "alac", "isomp4", "mp3"] }
 sysinfo = { version = "0.40", default-features = false, features = ["disk", "system"] }
 tempfile = "3"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
 toml = "1"
 tray-icon = "0.29"
 windows = "0.62"

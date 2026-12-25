@@ -13,6 +13,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::AbortHandle;
 use tokio::time::{MissedTickBehavior, interval};
 
+use crate::library::Library;
 use crate::music::{BARS, Pipe, Spectrum};
 use crate::notes::Notes;
 use crate::room::News;
@@ -24,6 +25,7 @@ pub struct Showing {
     home: PathBuf,
     music: Arc<Pipe>,
     notes: Notes,
+    library: Arc<Library>,
     /// By who looks.
     sees: BTreeMap<u64, BTreeSet<See>>,
     running: BTreeMap<See, Running>,
@@ -93,6 +95,7 @@ impl Showing {
             home: home.folder.clone(),
             music,
             notes: Notes::new(home, say.clone(), lock.clone()),
+            library: Arc::new(Library::open(home)),
             say,
             sees: BTreeMap::new(),
             running: BTreeMap::new(),
@@ -239,12 +242,20 @@ impl Showing {
                 })
             }
             See::WeatherMap => {
-                let home = self.home.clone();
+                let (home, library) = (self.home.clone(), self.library.clone());
                 tokio::spawn(async move {
                     let say = |found: Result<_, _>| {
                         say(found.map_or_else(Seen::Trouble, Seen::WeatherMap));
                     };
-                    weather_map::keep_up(home, say).await;
+                    weather_map::keep_up(home, &library, say).await;
+                })
+            }
+            See::Fetched { thing } => {
+                let (thing, library) = (thing.clone(), self.library.clone());
+                tokio::spawn(async move {
+                    library
+                        .keep_up(&thing, |fetched| say(Seen::Fetched(fetched)))
+                        .await;
                 })
             }
             See::Towns { words } => {
