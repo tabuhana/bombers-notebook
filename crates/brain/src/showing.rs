@@ -16,11 +16,12 @@ use tokio::time::{MissedTickBehavior, interval};
 use crate::music::{BARS, Pipe, Spectrum};
 use crate::notes::Notes;
 use crate::room::News;
-use crate::{monitor, weather};
+use crate::{monitor, weather, weather_map};
 
 pub struct Showing {
     say: UnboundedSender<News>,
     weather: PathBuf,
+    home: PathBuf,
     music: Arc<Pipe>,
     notes: Notes,
     /// By who looks.
@@ -91,6 +92,7 @@ impl Showing {
     pub fn new(home: &Home, say: UnboundedSender<News>, lock: Lock, music: Arc<Pipe>) -> Self {
         Self {
             weather: weather::file(&home.folder),
+            home: home.folder.clone(),
             music,
             notes: Notes::new(home, say.clone(), lock.clone()),
             say,
@@ -168,8 +170,10 @@ impl Showing {
 
     pub fn pick(&mut self, town: Town) -> Result<(), String> {
         weather::pick(&self.weather, town)?;
-        self.running.remove(&See::Weather);
-        self.known.remove(&See::Weather);
+        for see in [See::Weather, See::WeatherMap] {
+            self.running.remove(&see);
+            self.known.remove(&see);
+        }
         self.keep_up();
         Ok(())
     }
@@ -240,6 +244,15 @@ impl Showing {
                         say(found.map_or_else(Seen::Trouble, Seen::Weather));
                     };
                     weather::keep_up(file, say).await;
+                })
+            }
+            See::WeatherMap => {
+                let home = self.home.clone();
+                tokio::spawn(async move {
+                    let say = |found: Result<_, _>| {
+                        say(found.map_or_else(Seen::Trouble, Seen::WeatherMap));
+                    };
+                    weather_map::keep_up(home, say).await;
                 })
             }
             See::Towns { words } => {

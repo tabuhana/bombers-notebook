@@ -30,6 +30,7 @@ pub mod stay;
 pub mod store;
 mod themes;
 mod weather;
+mod weather_map;
 
 /// What Windows starts it with.
 pub const STARTUP: &str = "startup";

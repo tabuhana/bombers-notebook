@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use shared::see::{Day, Hour, Now, Sky, Town, Weather};
 use tokio::time::sleep;
 
-const FORECAST: &str = "https://api.open-meteo.com/v1/forecast";
+pub const FORECAST: &str = "https://api.open-meteo.com/v1/forecast";
 const TOWNS: &str = "https://geocoding-api.open-meteo.com/v1/search";
 const NOW: &str = "temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,\
                    wind_speed_10m,wind_direction_10m";
@@ -25,10 +25,10 @@ const GOOD_FOR: Duration = Duration::from_mins(30);
 const LOOKS_EVERY: Duration = Duration::from_mins(1);
 
 const NO_TOWN: &str = "Pick a place for the weather first";
-const NO_ANSWER: &str = "The forecast can't be reached right now";
+pub const NO_ANSWER: &str = "The forecast can't be reached right now";
 
 /// In plain words.
-type Trouble = String;
+pub type Trouble = String;
 
 /// The town and its last forecast, so that there is one before the internet has answered.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +68,16 @@ fn kept(file: &Path) -> Option<Kept> {
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
 }
 
+/// The one that was picked.
+pub fn town(file: &Path) -> Result<Town, Trouble> {
+    Ok(kept(file).ok_or(NO_TOWN)?.town)
+}
+
+pub fn is_good(at: Timestamp, good_for: Duration) -> bool {
+    let age = Timestamp::now().duration_since(at);
+    !age.is_negative() && age.unsigned_abs() < good_for
+}
+
 /// Says it at once and whenever there is a newer one, until it is stopped.
 pub async fn keep_up(file: PathBuf, say: impl Fn(Result<Weather, Trouble>)) {
     let Some(mut kept) = kept(&file) else {
@@ -81,11 +91,8 @@ pub async fn keep_up(file: PathBuf, say: impl Fn(Result<Weather, Trouble>)) {
         None => true,
     };
     loop {
-        let is_good = kept.weather.as_ref().is_some_and(|weather| {
-            let age = Timestamp::now().duration_since(weather.at);
-            !age.is_negative() && age.unsigned_abs() < GOOD_FOR
-        });
-        if !is_good {
+        let weather = kept.weather.as_ref();
+        if !weather.is_some_and(|weather| is_good(weather.at, GOOD_FOR)) {
             match forecast(&kept.town).await {
                 Ok(weather) => {
                     kept.weather = Some(weather.clone());
@@ -141,7 +148,7 @@ pub async fn towns(words: &str) -> Result<Vec<Town>, Trouble> {
     Ok(found.results.into_iter().map(Place::town).collect())
 }
 
-async fn ask<T: DeserializeOwned>(address: &str, with: &[(&str, &str)]) -> Result<T, Trouble> {
+pub async fn ask<T: DeserializeOwned>(address: &str, with: &[(&str, &str)]) -> Result<T, Trouble> {
     let trouble = |_| NO_ANSWER.to_owned();
     let address = Url::parse_with_params(address, with).map_err(|_| NO_ANSWER)?;
     let client = Client::builder().timeout(ANSWERS_WITHIN).build();

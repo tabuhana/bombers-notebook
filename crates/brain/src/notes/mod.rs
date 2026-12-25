@@ -332,6 +332,7 @@ impl Shelf {
             }
             See::Clock
             | See::Weather
+            | See::WeatherMap
             | See::Towns { .. }
             | See::Music
             | See::Songs

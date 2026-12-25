@@ -55,6 +55,8 @@ pub enum See {
         line: String,
     },
     Weather,
+    /// The rain around the town.
+    WeatherMap,
     /// Towns by name, to pick the one the weather is for.
     Towns {
         words: String,
@@ -82,7 +84,7 @@ impl See {
             See::Clock => CLOCK,
             See::Pages | See::Page { .. } | See::Found { .. } => NOTEBOOK,
             See::Meant { .. } => EVERYTHING,
-            See::Weather | See::Towns { .. } => "weather",
+            See::Weather | See::WeatherMap | See::Towns { .. } => "weather",
             See::Music | See::Songs | See::Stations | See::Spectrum => "music",
             See::Monitor => "monitor",
         }
@@ -105,6 +107,7 @@ pub enum Seen {
     Found(Vec<Line>),
     Meant(Vec<Meant>),
     Weather(Weather),
+    WeatherMap(WeatherMap),
     Towns(Vec<Town>),
     Music(Music),
     Songs(Songs),
@@ -118,7 +121,8 @@ pub enum Seen {
     Trouble(String),
 }
 
-// Weather. Always Celsius and km/h. Which ones are shown are the settings `degrees` and
+// Weather. It has to say "Weather data by Open-Meteo.com" near it, with a link there: that is what
+// using it costs. Always Celsius and km/h. Which ones are shown are the settings `degrees` and
 // `distance`, and how a time looks everywhere is `hours`.
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -140,6 +144,26 @@ pub struct Town {
     pub within: String,
     pub north: f64,
     pub east: f64,
+}
+
+/// Rows from north to south that are equally far apart in degrees, and so are its columns from
+/// west to east. `east` can be more than 180, or `west` less than -180, past the date line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WeatherMap {
+    /// It is in the middle.
+    pub town: Town,
+    /// When it was asked for.
+    pub at: Timestamp,
+    /// How many there are in a row.
+    pub across: usize,
+    /// Where the first and the last points are.
+    pub north: f64,
+    pub south: f64,
+    pub west: f64,
+    pub east: f64,
+    pub hours: Vec<Timestamp>,
+    /// For each of the hours, row by row: millimetres in the hour before it.
+    pub rain: Vec<Vec<f32>>,
 }
 
 impl Town {
