@@ -661,8 +661,10 @@ fn people_are_at_the_top_with_what_was_said_of_them_already() {
         "nickname Annie",
         "birthday 1990-02-03  relationship Friend",
         "- likes rain",
+        "Friend: [[Money]]",
     ];
     assert_eq!(lines(&pc, &["Anna"]), right);
+    assert_eq!(lines(&pc, &["Notebook", "Money"]), ["Friend: [[anna]]"]);
     assert_eq!(lines(&pc, &["Anna", "Favorites"]), ["tea", "snow"]);
     assert_eq!(lines(&pc, &["Anna", "Family"]), ["a\nb"]);
     let has = |path: &[&str]| pc.sees(|book| Ok(book.things.section_id(path)?.is_some()));
@@ -676,10 +678,46 @@ fn people_are_at_the_top_with_what_was_said_of_them_already() {
         })
     };
     assert_eq!((linked(&["Anna"]), linked(&["Notebook", "Money"])), (1, 1));
-    assert_eq!(count(&report, "names of ties between people"), (1, 0, 0, 1));
+    assert_eq!(count(&report, "names of ties between people"), (1, 1, 0, 0));
 
-    assert_eq!(count(&pc.brings(), "people"), (2, 0, 2, 0));
+    let again = pc.brings();
+    assert_eq!(count(&again, "people"), (2, 0, 2, 0));
+    assert_eq!(count(&again, "names of ties between people"), (1, 0, 1, 0));
     assert_eq!(lines(&pc, &["Anna"]), right);
+}
+
+#[test]
+fn what_has_no_place_yet_is_remembered_and_can_still_come() {
+    let mut pc = Pc::new();
+    let anna = json!({ "name": "Anna", "old_id": "a-1", "avatar_file": "a.png" });
+    pc.record("bombers/person", "A", &anna);
+    pc.brings();
+    let ledger = |pc: &Pc| Ledger::read(&pc.beside(LEDGER)).unwrap().unwrap();
+    let avatar = ["person-avatar_file/A", "person-avatar_file/a-1"].map(String::from);
+    assert_eq!(ledger(&pc).waits, avatar.clone().into());
+
+    // Also when it is all there is that is new.
+    pc.record("bombers/photo", "P", &json!({ "person": "A" }));
+    assert_eq!(pc.brings().came(), 0);
+    let now = ledger(&pc);
+    assert_eq!(now.waits.len(), 3);
+    assert!(now.waits.contains("photo/P"));
+    assert!(
+        now.id(&["photo/P".into()]).is_none(),
+        "it still counts as new"
+    );
+    assert_eq!(
+        now.last.all["people"].came, 1,
+        "of the last time anything came"
+    );
+
+    // As the Bombers that has a place for it leaves the list.
+    let mut later = now;
+    let came = avatar.map(|key| (key, "an id".into()));
+    later.came.extend(came);
+    later.write(&pc.beside(LEDGER)).unwrap();
+    pc.brings();
+    assert_eq!(ledger(&pc).waits, ["photo/P".to_owned()].into());
 }
 
 #[test]

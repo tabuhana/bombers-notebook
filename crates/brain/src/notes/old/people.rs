@@ -6,14 +6,16 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::time::SystemTime;
 
-use jiff::civil::DateTime;
+use jiff::civil::{Date, DateTime};
+use shared::Lock;
 use termina_core::{Id, Is as Found, Said, Turn};
 
 use super::kept::{ITSELF, Old, Row};
 use super::pages::{APART, blocks};
 use super::parts::{Called, Is, Item, Over};
 use super::{No, last};
-use crate::notes::book::part_of;
+use crate::notes::book::{Book, part_of};
+use crate::notes::pages::links_to;
 use crate::notes::set::Set;
 
 pub const PEOPLE: &str = "people";
@@ -22,6 +24,7 @@ const PAGES: &str = "pages about people";
 const PICTURES: &str = "pictures of people";
 const TIES: &str = "ties between people";
 const NAMES: &str = "names of ties between people";
+const NO_PLACE: &str = "there is no place for them yet";
 
 /// What is said of a person, by the names it has in the records.
 const ABOUT: [&str; 11] = [
@@ -61,11 +64,10 @@ pub fn all(folder: &Path, old: &Old, over: &mut Over) {
             over.not(PEOPLE, "it isn't whole in there");
             continue;
         };
-        for _ in ["avatar_file", "banner_file"]
-            .iter()
-            .filter_map(|one| row.text(one))
-        {
-            over.not(PICTURES, "there is no place for them yet");
+        for one in ["avatar_file", "banner_file"] {
+            if row.text(one).is_some() {
+                over.waits(row.keys(&format!("person-{one}")), PICTURES, NO_PLACE);
+            }
         }
         let mut about = Vec::new();
         let mut says = |name: &str, value: &str| about.push((name.to_owned(), value.to_owned()));
@@ -131,8 +133,8 @@ pub fn all(folder: &Path, old: &Old, over: &mut Over) {
         let keys = row.keys("person");
         over.items.push(Item { keys, counts, is });
     }
-    for _ in app.there("photo") {
-        over.not(PICTURES, "there is no place for them yet");
+    for row in app.there("photo") {
+        over.waits(row.keys("photo"), PICTURES, NO_PLACE);
     }
     for row in app.there("tie") {
         let key = |name: &str| row.text(name).map(|id| format!("person/{id}"));
@@ -140,10 +142,11 @@ pub fn all(folder: &Path, old: &Old, over: &mut Over) {
             over.not(TIES, "it isn't whole in there");
             continue;
         };
-        if row.text("label").is_some() {
-            over.not(NAMES, "Termina only keeps that two are linked");
+        let ends = [one, other];
+        over.puts(row.keys("tie"), TIES, Is::Tie(ends.clone()));
+        if let Some(name) = row.own("label") {
+            over.puts(row.keys("tie-name"), NAMES, Is::TieName(ends, name));
         }
-        over.puts(row.keys("tie"), TIES, Is::Tie(one, other));
     }
 }
 
@@ -183,15 +186,48 @@ fn page(folder: &Path, row: &Row, over: &mut Over) -> (Vec<String>, Option<Syste
     nothing
 }
 
-/// Links the two.
-pub fn tie(turn: &mut Turn, one: Id, other: Id) -> Result<Id, No> {
-    for end in [one, other] {
+fn are_there(turn: &Turn, ends: [Id; 2]) -> Result<(), No> {
+    for end in ends {
         if turn.look(end)?.is_none() {
             return Err("you have thrown one of them away here".into());
         }
     }
+    Ok(())
+}
+
+/// Links the two.
+pub fn tie(turn: &mut Turn, [one, other]: [Id; 2]) -> Result<Id, No> {
+    are_there(turn, [one, other])?;
     turn.link(one, other)?;
     Ok(one)
+}
+
+/// A line on both pages, as Termina has no name for a link. It was one word for both of them there
+/// and nothing said whose it was, so here it is only what stood there: `sister: [[Anna]]`.
+pub fn name_tie(turn: &mut Turn, today: Date, name: &str, ends: [Id; 2]) -> Result<Id, No> {
+    are_there(turn, ends)?;
+    let lock = Lock::default();
+    let book = Book {
+        things: turn,
+        lock: &lock,
+        today,
+        coin: None,
+    };
+    let [one, other] = links_to(&book, ends)?.ok_or("one of them has no page")?;
+    let mut made = Vec::new();
+    for (page, to) in [(ends[0], other), (ends[1], one)] {
+        let line = Set::text(format!("{name}: [[{to}]]"));
+        if said_in(turn, page)?.contains(&line) {
+            continue;
+        }
+        if let Err(why) = add(turn, page, line, &mut made) {
+            for one in made {
+                turn.delete(one)?;
+            }
+            return Err(why);
+        }
+    }
+    Ok(ends[0])
 }
 
 /// Its section. Only adds: what the user has said of them already isn't said again.

@@ -123,6 +123,10 @@ impl fmt::Display for Report {
 struct Ledger {
     /// What each thing went by, and its id here.
     came: BTreeMap<String, String>,
+    /// What was found and not taken, as there is no place for it yet. The Bombers that has one
+    /// brings it like anything new, and takes it out of here.
+    #[serde(default)]
+    waits: BTreeSet<String>,
     /// Of the last time anything came.
     last: Report,
 }
@@ -188,6 +192,13 @@ pub fn bring(
     for (what, why, many) in &over.nots {
         report.not(what, why, *many);
     }
+    let waits = over.waits.into_iter();
+    let waits = waits.filter(|key| !ledger.came.contains_key(key)).collect();
+    let waited = std::mem::replace(&mut ledger.waits, waits);
+    let is_changed = ledger.waits != waited;
+    let next = beside.join(NEXT);
+    let keep = || fs::rename(&next, beside.join(LEDGER)).map_err(|why| cant_write(&why));
+
     let mut new = Vec::new();
     for item in over.items {
         if let Some(id) = ledger.id(&item.keys).cloned() {
@@ -204,6 +215,10 @@ pub fn bring(
         }
     }
     if new.is_empty() {
+        if is_changed {
+            ledger.write(&next)?;
+            keep()?;
+        }
         return Ok((report, chosen));
     }
 
@@ -212,8 +227,7 @@ pub fn bring(
         report.is_copied = back_up(notes, beside)?;
     }
     let mut things = Things::open(notes)?;
-    let next = beside.join(NEXT);
-    let came = things.change(SystemTime::now(), |turn| {
+    let is_new = things.change(SystemTime::now(), |turn| {
         let mut bring = Bring::new(turn, over.currency, today)?;
         // Or one undo would take all of it back, and the list would still say that it came.
         turn.stays();
@@ -237,13 +251,16 @@ pub fn bring(
         }
         if report.came() > 0 {
             ledger.last = report.clone();
+        }
+        let is_new = report.came() > 0 || is_changed;
+        if is_new {
             // Before the notes are saved: after that, nothing may get in between.
             ledger.write(&next)?;
         }
-        Ok::<_, Trouble>(report.came() > 0)
+        Ok::<_, Trouble>(is_new)
     })?;
-    if came {
-        fs::rename(&next, beside.join(LEDGER)).map_err(|why| cant_write(&why))?;
+    if is_new {
+        keep()?;
     }
     Ok((report, chosen))
 }
@@ -457,10 +474,9 @@ impl Bring {
             }
             Is::Page(page) => page_of(turn, page)?,
             Is::Person(person) => people::person_of(turn, person)?,
-            Is::Tie(one, other) => {
-                let ends = self.id(one, ledger).zip(self.id(other, ledger));
-                let (one, other) = ends.ok_or("one of them didn't come over")?;
-                people::tie(turn, one, other)?
+            Is::Tie(ends) => people::tie(turn, self.both(ends, ledger)?)?,
+            Is::TieName(ends, name) => {
+                people::name_tie(turn, self.today, name, self.both(ends, ledger)?)?
             }
             Is::Setting => return Ok(None),
         };
@@ -474,6 +490,11 @@ impl Bring {
     fn id(&self, key: &str, ledger: &Ledger) -> Option<Id> {
         let before = || ledger.came.get(key)?.parse().ok();
         self.came.get(key).copied().or_else(before)
+    }
+
+    fn both(&self, [one, other]: &[String; 2], ledger: &Ledger) -> Result<[Id; 2], No> {
+        let ends = self.id(one, ledger).zip(self.id(other, ledger));
+        Ok(ends.ok_or("one of them didn't come over")?.into())
     }
 
     fn pieces(&self, turn: &mut Turn, pieces: &[(Piece, Set)]) -> Result<Id, No> {

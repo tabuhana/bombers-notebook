@@ -49,7 +49,9 @@ pub enum Is {
     Page(super::pages::Page),
     Person(super::people::Person),
     /// Two people, by their keys.
-    Tie(String, String),
+    Tie([String; 2]),
+    /// What the two are to each other.
+    TieName([String; 2], String),
     /// It isn't in the notes, and is only counted with them.
     Setting,
 }
@@ -59,6 +61,8 @@ pub struct Over {
     /// In the order they have to be written.
     pub items: Vec<Item>,
     pub nots: Vec<(&'static str, &'static str, u32)>,
+    /// What a later Bombers may have a place for, by what each goes by.
+    pub waits: BTreeSet<String>,
     pub currency: Option<String>,
 }
 
@@ -74,6 +78,11 @@ impl Over {
 
     pub fn not(&mut self, what: &'static str, why: &'static str) {
         self.nots.push((what, why, 1));
+    }
+
+    pub fn waits(&mut self, keys: Vec<String>, what: &'static str, why: &'static str) {
+        self.not(what, why);
+        self.waits.extend(keys);
     }
 
     fn left(&mut self, app: &App) {

@@ -115,6 +115,13 @@ impl Index {
     }
 }
 
+/// How a link to each is written. None when one of them is nowhere.
+pub fn links_to(book: &Book, both: [Id; 2]) -> Result<Option<[String; 2]>, Trouble> {
+    let index = Index::of(book)?;
+    let [one, other] = both.map(|id| index.link_to(id));
+    Ok(one.zip(other).map(Into::into))
+}
+
 /// Where the names in `[[Name]]`, `[[Name#heading]]` and `[[Name|as shown]]` are.
 fn links(text: &str) -> Vec<Range<usize>> {
     let (mut found, mut from) = (Vec::new(), 0);
