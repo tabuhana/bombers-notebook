@@ -12,6 +12,7 @@ use crate::{Ask, Home, Look, Tell, connect};
 const AGAIN: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
+#[expect(clippy::large_enum_variant, reason = "there is one at a time")]
 pub enum Heard {
     /// The first one is the whole `State`, and so is the first after `Lost`.
     Tell(Tell),
