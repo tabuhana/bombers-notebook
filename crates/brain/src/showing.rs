@@ -307,6 +307,15 @@ mod tests {
         (showing, hears, folder)
     }
 
+    /// The notes have their own to say meanwhile.
+    async fn next_seen(hears: &mut UnboundedReceiver<News>) -> (See, Seen) {
+        loop {
+            if let News::Seen(see, seen) = hears.recv().await.unwrap() {
+                return (see, *seen);
+            }
+        }
+    }
+
     fn weather_locked() -> Lock {
         Lock {
             is_made: true,
@@ -355,10 +364,9 @@ mod tests {
     async fn without_a_town_it_says_to_pick_one_and_asks_nobody() {
         let (mut showing, mut hears, _folder) = showing();
         showing.said(1, vec![See::Weather]);
-        let Some(News::Seen(See::Weather, seen)) = hears.recv().await else {
-            panic!("it said something else");
-        };
-        assert!(matches!(*seen, Seen::Trouble(why) if why.starts_with("Pick a place")));
+        let (see, seen) = next_seen(&mut hears).await;
+        assert_eq!(see, See::Weather);
+        assert!(matches!(seen, Seen::Trouble(why) if why.starts_with("Pick a place")));
     }
 
     #[tokio::test]
@@ -372,10 +380,7 @@ mod tests {
         showing.said(1, vec![See::Spectrum, See::Monitor]);
         let mut seen = Vec::new();
         for _ in 0..2 {
-            let Some(News::Seen(_, one)) = hears.recv().await else {
-                panic!("it said something else");
-            };
-            seen.push(*one);
+            seen.push(next_seen(&mut hears).await.1);
         }
         assert!(seen.contains(&Seen::Spectrum(vec![0.5, 1.0])));
         assert!(seen.iter().any(|one| matches!(one, Seen::Trouble(_))));

@@ -174,7 +174,7 @@ pub fn bring(
     made.map_err(|why| format!("The folder for the notes couldn't be made: {why}"))?;
     let mut ledger = settled(beside, notes)?;
 
-    let work = Work::new()?;
+    let work = Work::new(beside)?;
     let kept = kept::read(old, &work.0)?;
     let mut over = parts::all(&kept, today);
     pages::all(&old.join("notebook"), &mut over);
@@ -321,13 +321,15 @@ fn back_up(notes: &Path, beside: &Path) -> Result<bool, Trouble> {
     Ok(true)
 }
 
-/// A folder for the copy, which is gone afterwards.
+/// A folder for the copy, which is gone afterwards. Beside the notes, so that one that was left
+/// halfway is found and cleared the next time.
 struct Work(PathBuf);
 
+const WORK: &str = "from-old-bombers.copy";
+
 impl Work {
-    fn new() -> Result<Self, Trouble> {
-        let name = format!("bombers-old-{}", std::process::id());
-        let folder = std::env::temp_dir().join(name);
+    fn new(beside: &Path) -> Result<Self, Trouble> {
+        let folder = beside.join(WORK);
         if folder.exists() {
             let _ = fs::remove_dir_all(&folder);
         }

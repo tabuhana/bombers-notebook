@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use shared::parts::Timing;
 use shared::{
     Ask, By, Choice, Do, Heard, Home, Key, Look, OPEN, Press, Sound, SoundKind, State, Takes, Talk,
     Tell,
@@ -392,6 +393,7 @@ fn a_window_is_given_every_key() {
             "alt-m bottom-bar",
             "alt-n open notebook",
             "alt-s split",
+            "alt-space apps",
             "alt-t theme",
             "alt-w close",
             "alt-z screensaver",
@@ -643,5 +645,23 @@ fn it_leaves_when_nobody_needs_it_whatever_happens_in_the_themes_folder() {
         assert!(began.elapsed() < Duration::from_secs(14), "it is still on");
         std::fs::write(pc.file("themes").join("note.txt"), "busy").unwrap();
         sleep(Duration::from_millis(200));
+    }
+}
+
+#[test]
+fn a_timer_tells_the_window_when_it_is_over() {
+    let pc = Pc::new();
+    let mut window = pc.window();
+    let to = Timing::Timer {
+        name: "Tea".into(),
+        seconds: 1,
+    };
+    window.talk.say(Ask::Time { n: 1, to });
+    assert_eq!(window.done(1), None);
+    loop {
+        if let Tell::Notice(notice) = window.next() {
+            assert_eq!(notice.text, "Tea is done");
+            return;
+        }
     }
 }

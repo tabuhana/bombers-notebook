@@ -5,8 +5,7 @@ mod installed;
 use jiff::Zoned;
 use jiff::civil::Date;
 use shared::parts::{
-    Account, Aim, BlockIs, Event, Habit, MOODS, Note, Order, Paid, Pen, Piece, Spot, Stroke,
-    Timing, Write,
+    Account, Aim, BlockIs, Event, Habit, MOODS, Note, Order, Paid, Pen, Piece, Spot, Stroke, Write,
 };
 use shared::see::{See, Seen};
 use shared::{Ask, Locking, Secret, Tell};
@@ -15,14 +14,13 @@ use installed::{Pc, Tool, says};
 
 const PIN: &str = "pin-73519";
 
-/// Until what is seen is as it should be. What came before doesn't count.
+/// Until what is seen is as it should be.
 fn until<T>(tool: &mut Tool, is: impl Fn(&Seen) -> Option<T>) -> T {
     loop {
-        if let Tell::Seen { seen, .. } = tool.next()
-            && let Some(found) = is(&seen)
-        {
+        if let Some(found) = tool.seen.values().find_map(&is) {
             return found;
         }
+        tool.next();
     }
 }
 
@@ -303,22 +301,4 @@ fn a_stroke_is_taken_away_and_what_was_drawn_after_it_stays() {
     write(&mut window, vec![Write::Note(undraw)]).unwrap();
     let two = until(&mut window, drawn(2));
     assert_eq!(two, [three[0].clone(), three[2].clone()]);
-}
-
-#[test]
-fn a_timer_tells_the_window_when_it_is_over() {
-    let pc = Pc::new();
-    let mut window = pc.window();
-    let to = Timing::Timer {
-        name: "Tea".into(),
-        seconds: 1,
-    };
-    let n = window.say(|n| Ask::Time { n, to });
-    assert_eq!(window.done(n).1, None);
-    loop {
-        if let Tell::Notice(notice) = window.next() {
-            assert_eq!(notice.text, "Tea is done");
-            return;
-        }
-    }
 }

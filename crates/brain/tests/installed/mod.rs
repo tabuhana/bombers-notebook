@@ -1,6 +1,7 @@
 //! Bombers as it is installed, and programs that stand in for its own.
 #![allow(dead_code, reason = "each test uses some of it")]
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -8,6 +9,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use bombers_brain::store::Store;
+use shared::see::{See, Seen};
 use shared::{Ask, Do, FOLDER, Home, NewAi, Question, Secret, Speaker, State, Tell, Turn};
 use tempfile::TempDir;
 
@@ -81,6 +83,7 @@ impl Pc {
             heard,
             all: String::new(),
             state: None,
+            seen: BTreeMap::new(),
             last: 0,
         };
         while tool.state.is_none() {
@@ -135,6 +138,8 @@ pub struct Tool {
     heard: Receiver<String>,
     pub all: String,
     pub state: Option<State>,
+    /// The newest of each, since a change is told before the one who made it hears that it's done.
+    pub seen: BTreeMap<See, Seen>,
     pub last: u64,
 }
 
@@ -151,6 +156,9 @@ impl Tool {
         let line = self.heard.recv_timeout(WAIT).expect("something is said");
         self.all.push_str(&line);
         let tell = serde_json::from_str(&line).unwrap();
+        if let Tell::Seen { see, seen } = &tell {
+            self.seen.insert(see.clone(), (**seen).clone());
+        }
         match (&tell, &mut self.state) {
             (Tell::State(state), _) => self.state = Some(state.clone()),
             (Tell::List(list), Some(state)) => state.list = list.clone(),
