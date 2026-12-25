@@ -158,6 +158,14 @@ impl Showing {
         self.for_everyone(changed)
     }
 
+    /// Unless there is one.
+    pub fn pick_first(&mut self, town: Town) -> Result<(), String> {
+        if self.weather.exists() {
+            return Ok(());
+        }
+        self.pick(town)
+    }
+
     pub fn pick(&mut self, town: Town) -> Result<(), String> {
         weather::pick(&self.weather, town)?;
         self.running.remove(&See::Weather);

@@ -15,9 +15,17 @@ const LOOK: &[&str] = &["icon", "picture"];
 /// is new.
 const DRAWING: &str = "bombers drawing 1";
 
+struct Leaf {
+    id: Id,
+    name: String,
+    /// The whole path of every section it hangs in. The top's is empty.
+    places: Vec<Vec<String>>,
+    linked: Vec<Id>,
+}
+
 /// Which page a link leads to.
 struct Index {
-    sections: Vec<Section>,
+    sections: Vec<Leaf>,
     by_path: HashMap<Vec<String>, Id>,
     by_name: HashMap<String, BTreeSet<Id>>,
 }
@@ -32,9 +40,43 @@ fn whole(place: &[String], name: &str) -> Vec<String> {
     path
 }
 
+fn leaves(sections: Vec<Section>) -> Vec<Leaf> {
+    let by_id: HashMap<Id, &Section> = sections.iter().map(|one| (one.id, one)).collect();
+    let places = |section| places(section, &by_id, &mut Vec::new());
+    let places: Vec<_> = sections.iter().map(places).collect();
+    let leaf = |(section, places): (Section, _)| Leaf {
+        id: section.id,
+        name: section.name,
+        places,
+        linked: section.linked,
+    };
+    sections.into_iter().zip(places).map(leaf).collect()
+}
+
+/// `below` is what this was asked for, so that one that hangs in itself ends.
+fn places(of: &Section, by_id: &HashMap<Id, &Section>, below: &mut Vec<Id>) -> Vec<Vec<String>> {
+    if below.contains(&of.id) {
+        return Vec::new();
+    }
+    below.push(of.id);
+    let mut all = Vec::new();
+    for above in &of.places {
+        match above.map(|id| by_id.get(&id)) {
+            None => all.push(Vec::new()),
+            Some(None) => {}
+            Some(Some(above)) => {
+                let places = places(above, by_id, below).into_iter();
+                all.extend(places.map(|place| whole(&place, &above.name)));
+            }
+        }
+    }
+    below.pop();
+    all
+}
+
 impl Index {
     fn of(book: &Book) -> Result<Self, Trouble> {
-        let sections = book.things.sections()?;
+        let sections = leaves(book.things.sections()?);
         let (mut by_path, mut by_name) = (HashMap::new(), HashMap::<_, BTreeSet<_>>::new());
         for section in &sections {
             for place in &section.places {
@@ -463,7 +505,7 @@ fn lines(bytes: &[u8]) -> Result<Vec<&str>, Trouble> {
     Ok(lines.collect())
 }
 
-fn strokes(bytes: &[u8]) -> Result<Vec<Stroke>, Trouble> {
+pub fn strokes(bytes: &[u8]) -> Result<Vec<Stroke>, Trouble> {
     let lines = lines(bytes)?.into_iter();
     Ok(lines
         .filter_map(|line| serde_json::from_str(line).ok())
@@ -482,7 +524,7 @@ fn stroke_line(stroke: &Stroke) -> Option<String> {
     serde_json::to_string(&stroke).ok()
 }
 
-fn draw(turn: &mut Turn, page: Id, keep: usize, new: &[Stroke]) -> Result<(), Trouble> {
+pub fn draw(turn: &mut Turn, page: Id, keep: usize, new: &[Stroke]) -> Result<(), Trouble> {
     let inside = turn.under(Some(page), false)?.into_iter();
     let mut drawings = inside.filter(|one| matches!(one.is, Is::Drawing { .. }));
     let first = drawings.next().map(|one| one.id);
@@ -545,7 +587,7 @@ mod tests {
     fn a_stroke_is_the_same_after_it_was_kept_and_only_as_fine_as_it_is_seen() {
         let stroke = Stroke {
             pen: Pen::Marker,
-            colour: Colour(0xff_0000),
+            colour: Some(Colour(0xff_0000)),
             cover: 0.5,
             width: 4.0,
             on: None,

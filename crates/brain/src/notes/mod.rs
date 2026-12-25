@@ -52,6 +52,8 @@ pub enum Word {
     Wrote(Asked, Result<Vec<Option<String>>, String>),
     /// From the Bombers from before, or why that went wrong.
     Came(String),
+    /// What the user had chosen there and hasn't here.
+    Chose(old::Chosen),
     /// The clock needs these all the time.
     Times(Vec<Kept<Reminder>>, Vec<Kept<Place>>),
 }
@@ -72,7 +74,7 @@ impl Notes {
         let (tell, orders) = mpsc::channel();
         let shelf = Shelf {
             file: file(home),
-            old: old::folder(home),
+            old: old::folder(home).map(|old| (old, old::Here::of(home))),
             open: None,
             tell: tell.clone(),
             say,
@@ -121,7 +123,7 @@ fn today() -> Date {
 struct Shelf {
     file: Option<PathBuf>,
     /// Of the Bombers from before.
-    old: Option<PathBuf>,
+    old: Option<(PathBuf, old::Here)>,
     open: Option<Open>,
     tell: Sender<Order>,
     say: UnboundedSender<News>,
@@ -175,11 +177,14 @@ impl Shelf {
     }
 
     fn bring(&self) {
-        let (Some(old), Some(file)) = (&self.old, &self.file) else {
+        let (Some((old, here)), Some(file)) = (&self.old, &self.file) else {
             return;
         };
-        let said = match old::bring(old, file, self.today) {
-            Ok(report) => old::told(&report),
+        let said = match old::bring(old, file, here, self.today) {
+            Ok((report, chosen)) => {
+                let _ = self.say.send(News::Notes(Word::Chose(chosen)));
+                old::told(&report)
+            }
             Err(why) => Some(format!("Nothing came over from the old Bombers. {}", why.0)),
         };
         if let Some(said) = said {

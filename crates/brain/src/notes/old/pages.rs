@@ -5,6 +5,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
+use shared::parts::Stroke;
+
 use super::parts::{Is, Over};
 use crate::notes::book::part_of;
 use crate::notes::set::Set;
@@ -21,6 +23,7 @@ pub struct Page {
     /// What was said about the note at its top.
     pub about: Set,
     pub blocks: Vec<String>,
+    pub strokes: Vec<Stroke>,
 }
 
 pub fn all(folder: &Path, over: &mut Over) {
@@ -74,6 +77,7 @@ fn look_in(folder: &Path, path: &mut Vec<String>, over: &mut Over) {
             path: place,
             about,
             blocks: blocks(body),
+            strokes: Vec::new(),
         };
         over.puts(keys, NOTES, Is::Page(page));
     }

@@ -5,6 +5,7 @@
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
+use super::drawings;
 use super::kept::{App, Names, Row};
 
 pub const INVITE: &str = "invite";
@@ -61,6 +62,7 @@ pub fn read(app: &str, data: &Names) -> App {
         "money" => money(data, &mut to),
         "workout" => workouts(data, &mut to),
         "weather" => list(data.get("places"), &[]).for_each(|row| to.puts("place", row)),
+        "scratch-pad" => drawings::pages(data, &mut to),
         _ => {}
     }
     to

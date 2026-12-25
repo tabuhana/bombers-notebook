@@ -724,24 +724,47 @@ pub enum Note {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stroke {
     pub pen: Pen,
-    pub colour: Colour,
+    /// None is the colour the text has, in whichever theme. An eraser has none.
+    pub colour: Option<Colour>,
     /// How well it covers, from 0 to 1.
     pub cover: f32,
     pub width: f32,
     /// The block it was drawn on. Its points are from that block's corner at the top left, so
     /// it goes along when the block moves. None is the page's own corner.
     pub on: Option<String>,
-    /// In turn: across, down, and how hard the pen was pressed, from 0 to 1.
+    /// In turn: across, down, and how hard the pen was pressed, from 0 to 1. A line, a box and an
+    /// oval have two, for their corners, and a fill has one.
     pub points: Vec<f32>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// `soft` is how much of its width fades at the edge, and `flow` how much each dab leaves, both
+/// from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Pen {
     Pen,
-    Brush,
     Marker,
+    Brush {
+        soft: f32,
+        flow: f32,
+    },
+    /// Takes away what was drawn before it, never the text.
+    Eraser {
+        soft: f32,
+        flow: f32,
+    },
     Line,
-    Box,
-    Oval,
+    Box {
+        is_filled: bool,
+    },
+    Oval {
+        is_filled: bool,
+    },
+    /// Fills what its point is in, going by what was drawn before it. It stops where that differs
+    /// by more than `within`, from 0 to 100, and at the edges of a sheet this big.
+    Fill {
+        within: u8,
+        across: f32,
+        down: f32,
+    },
 }

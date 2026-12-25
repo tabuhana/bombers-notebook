@@ -57,6 +57,15 @@ pub const FOCUS: &str = "focus-length";
 pub const BREAK: &str = "break-length";
 pub const LONG_BREAK: &str = "long-break-length";
 /// Whether it starts with Windows.
+pub const DEGREES: &str = "degrees";
+pub const CELSIUS: &str = "celsius";
+pub const FAHRENHEIT: &str = "fahrenheit";
+pub const DISTANCE: &str = "distance";
+pub const KILOMETRES: &str = "kilometres";
+pub const MILES: &str = "miles";
+pub const HOURS: &str = "hours";
+pub const ALL_DAY: &str = "24";
+pub const TWELVE: &str = "12";
 pub const STARTUP: &str = "startup";
 pub const ON: &str = "on";
 const OFF: &str = "off";
@@ -283,6 +292,36 @@ pub const ALL: &[Setting] = &[
         starts: Starts::Number(15.0),
     },
     Setting {
+        id: HOURS,
+        name: "Hours",
+        words: "time clock am pm 12 24 format",
+        kind: Kind::One(&[
+            (ALL_DAY, "24 hours", "military"),
+            (TWELVE, "12 hours", "am pm"),
+        ]),
+        starts: Starts::Word(ALL_DAY),
+    },
+    Setting {
+        id: DEGREES,
+        name: "Degrees",
+        words: "temperature weather units",
+        kind: Kind::One(&[
+            (CELSIUS, "Celsius", "metric c"),
+            (FAHRENHEIT, "Fahrenheit", "american f"),
+        ]),
+        starts: Starts::Word(CELSIUS),
+    },
+    Setting {
+        id: DISTANCE,
+        name: "Distance",
+        words: "wind speed weather units",
+        kind: Kind::One(&[
+            (KILOMETRES, "Kilometres", "metric km"),
+            (MILES, "Miles", "american mph"),
+        ]),
+        starts: Starts::Word(KILOMETRES),
+    },
+    Setting {
         id: BACKGROUND,
         name: "Run in the background",
         words: "keep running stay on icon clock tray closed",
@@ -379,7 +418,7 @@ impl Setting {
         }
     }
 
-    fn fits(&self, value: &Value) -> bool {
+    pub fn fits(&self, value: &Value) -> bool {
         match (&self.kind, value) {
             (Kind::Theme | Kind::Speakers | Kind::Ai, Value::Word(_)) => true,
             (Kind::One(choices), Value::Word(word)) => choices.iter().any(|(id, ..)| id == word),
@@ -501,6 +540,11 @@ impl Settings {
             bar: self.bar(),
             troubles,
         }
+    }
+
+    /// By the user, and not only how it starts.
+    pub fn is_chosen(&self, id: &str) -> bool {
+        self.said.contains_key(id)
     }
 
     pub fn choose(&mut self, setting: &Setting, value: &Value) {

@@ -43,8 +43,7 @@ pub fn file(home: &Path) -> PathBuf {
 
 /// The forecast of the one before goes with it.
 pub fn pick(file: &Path, town: Town) -> Result<(), Trouble> {
-    let is_a_place = (-90.0..=90.0).contains(&town.north) && (-180.0..=180.0).contains(&town.east);
-    if !is_a_place {
+    if !town.is_a_place() {
         return Err("That place isn't on the map".into());
     }
     keep(

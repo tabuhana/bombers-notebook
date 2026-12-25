@@ -118,7 +118,8 @@ pub enum Seen {
     Trouble(String),
 }
 
-// Weather. Always Celsius and km/h. Which ones are shown is a setting.
+// Weather. Always Celsius and km/h. Which ones are shown are the settings `degrees` and
+// `distance`, and how a time looks everywhere is `hours`.
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Weather {
@@ -139,6 +140,12 @@ pub struct Town {
     pub within: String,
     pub north: f64,
     pub east: f64,
+}
+
+impl Town {
+    pub fn is_a_place(&self) -> bool {
+        (-90.0..=90.0).contains(&self.north) && (-180.0..=180.0).contains(&self.east)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

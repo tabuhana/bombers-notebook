@@ -13,6 +13,7 @@ use shared::parts::{
 };
 use termina_core::handle;
 
+use super::drawings;
 use super::files::{self, INVITE};
 use super::kept::{App, ITSELF, Old, Row};
 use crate::notes::set::{Set, clock};
@@ -46,6 +47,8 @@ pub enum Is {
         is_counted: bool,
     },
     Page(super::pages::Page),
+    /// It isn't in the notes, and is only counted with them.
+    Setting,
 }
 
 #[derive(Default)]
@@ -871,12 +874,34 @@ fn of_categories(app: &App, over: &mut Over) {
     }
 }
 
+/// They are pages of the notebook.
+pub fn of_drawings(app: &App, over: &mut Over) {
+    const PAD: &str = "Scratch pad";
+    let mut called = Called::default();
+    for row in app.there("page") {
+        match drawings::strokes(row) {
+            Ok(strokes) => {
+                called.take(&row.id, row.text("name").unwrap_or(PAD));
+                let path = vec![PAD.into(), called.by_id[&row.id].clone()];
+                let page = super::pages::Page {
+                    path: if path[0] == path[1] {
+                        path[1..].to_vec()
+                    } else {
+                        path
+                    },
+                    about: Set::default(),
+                    blocks: Vec::new(),
+                    strokes,
+                };
+                over.puts(row.keys("scratch-pad"), drawings::DRAWINGS, Is::Page(page));
+            }
+            Err(why) => over.not(drawings::DRAWINGS, why),
+        }
+    }
+}
+
 /// What nobody has said a place for yet.
 fn of_the_rest(old: &Old, over: &mut Over) {
-    const PICKED: &str = "it is picked again in the new weather";
-    for _ in old.app("weather").there("place") {
-        over.not("weather places", PICKED);
-    }
     const PEOPLE: &str = "people have no part of their own yet";
     for _ in old.app(ITSELF).there("person") {
         over.not("people", PEOPLE);

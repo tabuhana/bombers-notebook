@@ -372,6 +372,20 @@ impl Room {
                 });
                 self.tell_what_came();
             }
+            News::Notes(notes::Word::Chose(chosen)) => {
+                for (id, value) in chosen.settings {
+                    if let Some(setting) = settings::find(id)
+                        && !self.settings.is_chosen(id)
+                    {
+                        self.settings.choose(setting, &value);
+                        self.changed = true;
+                    }
+                }
+                if let Some(town) = chosen.town {
+                    // It can still be picked by hand.
+                    let _ = self.showing.pick_first(town);
+                }
+            }
             News::Notes(notes::Word::Times(reminders, places)) => {
                 self.clock.times(reminders, places);
             }

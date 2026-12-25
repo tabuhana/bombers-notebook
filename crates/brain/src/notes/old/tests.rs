@@ -69,7 +69,12 @@ impl Pc {
     }
 
     fn brings(&self) -> Report {
-        bring(&self.old(), &self.notes(), TODAY).unwrap()
+        self.brings_all().0
+    }
+
+    fn brings_all(&self) -> (Report, Chosen) {
+        let home = Home::new(self.folder.path().into()).unwrap();
+        bring(&self.old(), &self.notes(), &Here::of(&home), TODAY).unwrap()
     }
 
     fn sees<T>(&self, look: impl FnOnce(&Book) -> Result<T, Trouble>) -> T {
@@ -292,7 +297,7 @@ fn when_it_stopped_halfway_nothing_comes_twice_and_nothing_is_missed() {
 
     // Nor when the list itself is broken: then nobody knows what is over.
     fs::write(pc.beside(LEDGER), "{").unwrap();
-    assert!(bring(&pc.old(), &pc.notes(), TODAY).is_err());
+    assert!(bring(&pc.old(), &pc.notes(), &Here::default(), TODAY).is_err());
     assert_eq!(pc.felt().len(), 3);
 }
 
@@ -585,8 +590,100 @@ fn notes_become_pages_in_the_same_folders() {
 }
 
 #[test]
+fn a_drawing_becomes_a_page_that_is_drawn_on() {
+    let pc = Pc::new();
+    let ops = json!([
+        { "k": "brush", "color": "#7990DE", "width": 59, "hardness": 0.5, "flow": 0.7, "a": 1,
+          "s": 3, "pts": [1.5, 2, 1, 3, 4, 0.25] },
+        { "k": "erase", "a": 1, "width": 36, "hardness": 1, "flow": 1, "s": 3, "pts": [1, 2, 1] },
+    ]);
+    let layers =
+        json!([{ "id": "l", "visible": true, "opacity": 1, "blend": "normal", "ops": ops }]);
+    let page = json!({ "id": "first", "name": "", "w": 1280, "h": 800, "layers": layers });
+    let empty = json!({ "id": "p2", "name": "", "w": 1280, "h": 800, "layers": [] });
+    pc.keeps(
+        "scratch-pad",
+        &json!({ "pages": [page, empty], "strokes": [] }),
+    );
+    // There is a note that is called that already.
+    fs::create_dir_all(pc.old().join("notebook")).unwrap();
+    fs::write(pc.old().join("notebook/Scratch pad.md"), "mine").unwrap();
+    let report = pc.brings();
+    assert_eq!(count(&report, "drawings"), (2, 1, 0, 1));
+    assert_eq!(count(&report, "notes"), (1, 1, 0, 0));
+    let strokes = pc.sees(|book| {
+        let id = book.things.section_id(&["Scratch pad 2"])?.unwrap();
+        Ok(crate::notes::pages::page(book, &id.to_string())?
+            .unwrap()
+            .strokes)
+    });
+    assert_eq!(strokes.len(), 2);
+    assert_eq!(strokes[0].points, [1.5, 2.0, 1.0, 3.0, 4.0, 0.25]);
+    let (soft, flow) = (0.0, 1.0);
+    assert_eq!(strokes[1].pen, shared::parts::Pen::Eraser { soft, flow });
+    assert_eq!(count(&pc.brings(), "drawings"), (2, 0, 1, 1));
+}
+
+#[test]
+fn what_was_chosen_there_comes_unless_it_was_chosen_here() {
+    use crate::settings::{self, Settings};
+    use shared::Value as Choice;
+
+    let pc = Pc::new();
+    pc.keeps(
+        "pomodoro",
+        &json!({ "focusMin": 50, "shortMin": 7, "longMin": 900 }),
+    );
+    let place = |id: &str, name: &str| {
+        json!({ "id": id, "name": name, "admin": "Bavaria", "country": "Germany",
+                "lat": 48.1, "lon": 11.6 })
+    };
+    let weather = json!({ "active": "b", "places": [place("a", "Ulm"), place("b", "Munich")],
+                          "units": { "temp": "f", "wind": "mph", "clock": "12" } });
+    pc.keeps("weather", &weather);
+    let mut mine = Settings::open(pc.folder.path()).unwrap();
+    let focus = settings::find(settings::FOCUS).unwrap();
+    mine.choose(focus, &Choice::Number(30.0));
+    mine.save().unwrap();
+    let (report, chosen) = pc.brings_all();
+    let town = chosen.town.unwrap();
+    assert_eq!(
+        (town.name.as_str(), town.within.as_str()),
+        ("Munich", "Bavaria, Germany")
+    );
+    let right = [
+        (settings::BREAK, Choice::Number(7.0)),
+        (settings::DEGREES, Choice::Word("fahrenheit".into())),
+        (settings::DISTANCE, Choice::Word("miles".into())),
+        (settings::HOURS, Choice::Word("12".into())),
+    ];
+    assert_eq!(chosen.settings, right);
+    assert_eq!(count(&report, "timer lengths"), (3, 1, 0, 2));
+    assert_eq!(count(&report, "weather places"), (2, 1, 0, 1));
+    assert_eq!(count(&pc.brings(), "weather units"), (3, 0, 3, 0));
+}
+
+#[test]
 fn no_old_bombers_leaves_no_trace() {
     let pc = Pc::new();
     assert_eq!(pc.brings(), Report::default());
     assert!(!pc.notes().exists() && !pc.beside(LEDGER).exists());
+}
+
+/// The user's own, as a copy, and only looked at by its counts:
+/// `OLD=<the copied folder> NEW=<an empty folder> cargo test -- --ignored the_copy --nocapture`
+#[test]
+#[ignore = "needs a copy of an old Bombers"]
+fn the_copy_comes_over_whole_and_once() {
+    let folder = |name| PathBuf::from(std::env::var_os(name).unwrap());
+    let (old, notes) = (folder("OLD"), folder("NEW").join("termina.db"));
+    assert!(!notes.exists() && old != notes);
+    let before = everything(&old);
+    let today = jiff::Zoned::now().date();
+    let first = bring(&old, &notes, &Here::default(), today).unwrap();
+    println!("{}\n{}", first.0, told(&first.0).unwrap_or_default());
+    let again = bring(&old, &notes, &Here::default(), today).unwrap().0;
+    println!("again:\n{again}");
+    assert_eq!(again.came(), 0);
+    assert!(before == everything(&old), "nothing of the old one changed");
 }

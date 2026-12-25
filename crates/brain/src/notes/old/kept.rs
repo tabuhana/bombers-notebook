@@ -28,8 +28,17 @@ const BETWEEN: Duration = Duration::from_millis(150);
 /// before that.
 const CARRIED: &str = "carry";
 
-const APPS: [&str; 8] = [
-    "calendar", "food", "habits", "money", "moods", "todo", "weather", "workout",
+const APPS: [&str; 10] = [
+    "calendar",
+    "food",
+    "habits",
+    "money",
+    "moods",
+    "pomodoro",
+    "scratch-pad",
+    "todo",
+    "weather",
+    "workout",
 ];
 /// What belongs to no app, such as the people.
 pub const ITSELF: &str = "bombers";

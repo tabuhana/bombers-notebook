@@ -5,6 +5,8 @@
 //! Only adds. A list beside the user's notes says what is over, so nothing comes twice, also when
 //! the user has thrown it away here.
 
+mod chosen;
+mod drawings;
 mod files;
 mod kept;
 mod pages;
@@ -27,8 +29,10 @@ use shared::{Home, Lock};
 use termina_core::{Id, Is as Found, Order, Said, Spot, Things, Turn, handle};
 
 use super::book::{Book, Trouble, Write};
+use super::pages::draw;
 use super::set::Set;
 use super::{habits, money};
+pub use chosen::{Chosen, Here};
 use parts::{Is, Item, Over};
 
 /// Beside the user's notes, so that it goes wherever they go.
@@ -156,7 +160,12 @@ fn cant_write(why: &std::io::Error) -> String {
 }
 
 /// Everything there is that isn't here yet, all of it or nothing. `notes` is the user's file.
-pub fn bring(old: &Path, notes: &Path, today: Date) -> Result<Report, Trouble> {
+pub fn bring(
+    old: &Path,
+    notes: &Path,
+    here: &Here,
+    today: Date,
+) -> Result<(Report, Chosen), Trouble> {
     let beside = notes.parent().ok_or("The notes are in no folder")?;
     let made = fs::create_dir_all(beside);
     made.map_err(|why| format!("The folder for the notes couldn't be made: {why}"))?;
@@ -166,6 +175,8 @@ pub fn bring(old: &Path, notes: &Path, today: Date) -> Result<Report, Trouble> {
     let kept = kept::read(old, &work.0)?;
     let mut over = parts::all(&kept, today);
     pages::all(&old.join("notebook"), &mut over);
+    parts::of_drawings(kept.app("scratch-pad"), &mut over);
+    let chosen = chosen::all(&kept, here, &mut over);
 
     let mut report = Report::default();
     report.unread.extend(kept.unread);
@@ -188,7 +199,7 @@ pub fn bring(old: &Path, notes: &Path, today: Date) -> Result<Report, Trouble> {
         }
     }
     if new.is_empty() {
-        return Ok(report);
+        return Ok((report, chosen));
     }
 
     back_up(notes, beside)?;
@@ -209,8 +220,9 @@ pub fn bring(old: &Path, notes: &Path, today: Date) -> Result<Report, Trouble> {
                 }
             }
             if let Ok(id) = wrote {
+                let id = id.map_or_else(|| "a setting".into(), |id| id.to_string());
                 let keys = item.keys.into_iter();
-                ledger.came.extend(keys.map(|key| (key, id.to_string())));
+                ledger.came.extend(keys.map(|key| (key, id.clone())));
             }
         }
         if report.came() > 0 {
@@ -223,7 +235,7 @@ pub fn bring(old: &Path, notes: &Path, today: Date) -> Result<Report, Trouble> {
     if came {
         fs::rename(&next, beside.join(LEDGER)).map_err(|why| cant_write(&why))?;
     }
-    Ok(report)
+    Ok((report, chosen))
 }
 
 /// The list as it is. If Bombers stopped halfway last time, the notes say whether that was before
@@ -414,8 +426,8 @@ impl Bring {
         })
     }
 
-    /// The first thing it made. When any of it goes wrong, none of it is there.
-    fn does(&mut self, turn: &mut Turn, item: &Item, ledger: &Ledger) -> Result<Id, No> {
+    /// The first thing it made in the notes. When any of it goes wrong, none of it is there.
+    fn does(&mut self, turn: &mut Turn, item: &Item, ledger: &Ledger) -> Result<Option<Id>, No> {
         let id = match &item.is {
             Is::Pieces(pieces) => self.pieces(turn, pieces)?,
             Is::Habit { habit, aims, more } => self.habit(turn, habit, aims, more)?,
@@ -431,11 +443,12 @@ impl Bring {
                 self.tick(turn, habit, *day, *count, *is_counted)?
             }
             Is::Page(page) => page_of(turn, page)?,
+            Is::Setting => return Ok(None),
         };
         for key in &item.keys {
             self.came.insert(key.clone(), id);
         }
-        Ok(id)
+        Ok(Some(id))
     }
 
     fn pieces(&self, turn: &mut Turn, pieces: &[(Piece, Set)]) -> Result<Id, No> {
@@ -533,7 +546,17 @@ fn last(above: Option<Id>) -> Spot {
 }
 
 fn page_of(turn: &mut Turn, page: &pages::Page) -> Result<Id, No> {
-    let path: Vec<&str> = page.path.iter().map(String::as_str).collect();
+    let mut path = page.path.clone();
+    // Nothing links to a drawing by its name, so it can have another one.
+    let mut n = 2;
+    while !page.strokes.is_empty() && turn.section_id(&path)?.is_some() {
+        path.clone_from(&page.path);
+        if let Some(name) = path.last_mut() {
+            *name = format!("{name} {n}");
+        }
+        n += 1;
+    }
+    let path: Vec<&str> = path.iter().map(String::as_str).collect();
     let (name, above) = path.split_last().ok_or("it has no name")?;
     let there = turn.section_id(&path)?;
     let id = match there {
@@ -568,11 +591,13 @@ fn page_of(turn: &mut Turn, page: &pages::Page) -> Result<Id, No> {
             Found::Piece(said) => Some(Set::of(said)),
             _ => None,
         });
-        if inside.eq(all.iter().map(Set::of)) {
-            Ok(())
-        } else {
-            Err("it came out different".into())
+        if !inside.eq(all.iter().map(Set::of)) {
+            return Err("it came out different".into());
         }
+        if !page.strokes.is_empty() {
+            draw(turn, id, 0, &page.strokes)?;
+        }
+        Ok(())
     };
     if let Err(why) = write() {
         for one in made {
