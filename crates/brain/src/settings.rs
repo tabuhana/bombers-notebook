@@ -169,6 +169,19 @@ pub const ALL: &[Setting] = &[
         starts: Starts::Word("flat"),
     },
     Setting {
+        id: "screensaver-after",
+        name: "Screensaver by itself",
+        words: "idle wait minutes time",
+        kind: Kind::One(&[
+            (OFF, "Off", "no never"),
+            ("5", "After 5 minutes", ""),
+            ("10", "After 10 minutes", ""),
+            ("20", "After 20 minutes", ""),
+            ("30", "After 30 minutes", "half an hour"),
+        ]),
+        starts: Starts::Word(OFF),
+    },
+    Setting {
         id: VOLUME,
         name: "Volume",
         words: "sound loud quiet audio mixer level",
@@ -703,6 +716,8 @@ mod tests {
         let mut settings = Settings::open(folder.path()).unwrap();
         choose(&mut settings, "theme", "nord");
         choose(&mut settings, "corners", "4.5");
+        assert_eq!(chosen(&settings).word("screensaver-after"), Some(OFF));
+        choose(&mut settings, "screensaver-after", "10");
         settings.choose_for(THEME, "weather", Some(&Value::Word("white".into())));
         settings.choose_for(VOLUME, "town", Some(&Value::Number(20.0)));
         settings.choose_for(MUTE, "town", Some(&Value::Word(ON.into())));
@@ -712,6 +727,7 @@ mod tests {
         assert_eq!(again, chosen(&settings));
         assert_eq!(again.word("theme"), Some("nord"));
         assert_eq!(again.number("corners"), Some(4.5));
+        assert_eq!(again.word("screensaver-after"), Some("10"));
         assert_eq!(again.themes["weather"], "white");
         let again_settings = Settings::open(folder.path()).unwrap();
         assert_eq!(again_settings.volume(Some("town")), 20.0);

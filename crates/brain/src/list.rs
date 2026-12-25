@@ -44,6 +44,12 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
         "shortcuts binds hotkeys keyboard change help",
         false,
     ),
+    (
+        "screensaver",
+        "Screensaver",
+        "ascii art relax idle watch",
+        false,
+    ),
     ("undo", "Undo", "back mistake", false),
     ("redo", "Redo", "again forward", false),
     ("minimize", "Minimize", "window hide small", false),
