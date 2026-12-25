@@ -5,6 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::see::{See, Seen, Town, Tune};
 use crate::{
     Choice, Do, Key, Lock, Locking, Mixer, NewAi, Press, Question, Secret, Sound, Theme, Thing,
 };
@@ -12,7 +13,7 @@ use crate::{
 /// Goes up when a message changes in a way the other side can't read.
 pub const SPEAKS: u32 = 7;
 /// Of Bombers as a whole, with its window. Every one the user gets has the next number.
-pub const VERSION: u32 = 22;
+pub const VERSION: u32 = 21;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -54,6 +55,14 @@ pub enum Ask {
     /// Everything of the sender's that can be heard, in place of what it said before. Said
     /// again after every `State`. The answer is a `Mixer`, when something changed.
     Sounds(Vec<Sound>),
+    /// All that the sender has on the screen of the music, the weather and this PC, in place of
+    /// what it said before. Said again after every `State`. Each is answered with `Seen`, at
+    /// once and whenever it changes. Nothing is read that nobody looks at.
+    Sees(Vec<See>),
+    /// Answered with `Done`, after everyone who sees it has been told.
+    Tune { n: u64, to: Tune },
+    /// Where the weather is for, among what `See::Towns` found.
+    WeatherAt { n: u64, town: Town },
     /// Only from Bombers' own window. `Done` comes once the AI has said which models it has.
     Connect { n: u64, ai: NewAi },
     /// Something for the person's AI. The answer comes in `Words`, and `Done` after the last.
@@ -74,6 +83,10 @@ pub enum Tell {
     Themes(Vec<Theme>),
     Mixer(Mixer),
     Lock(Lock),
+    Seen {
+        see: See,
+        seen: Box<Seen>,
+    },
     /// For whoever has this sound.
     Press {
         id: String,

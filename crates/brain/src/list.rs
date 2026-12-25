@@ -11,6 +11,12 @@ const PARTS: &[(&str, &str, &str)] = &[
     ("weather", "Weather", "rain sun forecast temperature"),
     ("moods", "Moods", "feelings jars"),
     ("food", "Food", "meals eat health"),
+    ("music", "Music", "player radio stations songs lofi"),
+    (
+        "monitor",
+        "Monitor",
+        "processor graphics card memory network heat cpu gpu btop",
+    ),
     (
         "terminal",
         "Terminal",
@@ -29,6 +35,7 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
         "menu list back to leave enter playing",
         false,
     ),
+    ("apps", "Apps", "programs parts games search open", false),
     ("panes", "Panes", "windows open apps", false),
     ("close", "Close", "pane quit leave", false),
     ("split", "Split", "pane beside half new", false),

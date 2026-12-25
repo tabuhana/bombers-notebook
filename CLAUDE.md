@@ -19,6 +19,7 @@ crates/shared/src/      what the brain and whatever talks to it both use. Happy 
   say.rs                the messages
   ai.rs                 what is said about the person's own AI
   lock.rs               what is locked, and the one answer to whether something may be shown
+  see.rs                what a look can show of the music, the weather and this PC, and how it changes it
   sound.rs, sound.js    what can be heard, and the script that sets a web page's level
   home.rs, line.rs      the folder, and the line on this PC
   start.rs              reaching the brain, and starting it
@@ -105,6 +106,8 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - A try is counted and saved before it is looked at, and each wrong one doubles the wait, up to an hour. One at a time.
 - The wait is counted with a clock nobody can set; the time that is kept is only for after a restart.
 - A sound says which `section` it is from. While that is closed its name and song are hidden, also in Windows.
+- A look says all that it shows (`Ask::Sees`), and gets each of those whole (`Tell::Seen`), at once and whenever it
+  changes. What nobody looks at isn't read. A locked section answers `Seen::Locked`, and nothing more.
 - `lock` without a PIN has the look open `locks`, where one is made.
 - Anyone may close (`lock`). While all of Bombers is closed only what is in `WHILE_LOCKED` is done.
 - It hides, and scrambles nothing: whoever opens the files elsewhere can read them. The settings have to say so.

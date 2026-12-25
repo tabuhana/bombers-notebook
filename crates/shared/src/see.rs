@@ -1,0 +1,251 @@
+//! What a look can show that Bombers knows: the music, the weather and this PC.
+
+use jiff::Timestamp;
+use jiff::civil::{Date, Time};
+use serde::{Deserialize, Serialize};
+
+use crate::Song;
+
+/// Something a look has on the screen right now, small or full.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum See {
+    Weather,
+    /// Towns by name, to pick the one the weather is for.
+    Towns {
+        words: String,
+    },
+    Music,
+    /// How the music looks, 30 times a second.
+    Spectrum,
+    /// Once a second.
+    Monitor,
+}
+
+impl See {
+    /// What it belongs to, among what can be opened and locked.
+    pub fn section(&self) -> &'static str {
+        match self {
+            See::Weather | See::Towns { .. } => "weather",
+            See::Music | See::Spectrum => "music",
+            See::Monitor => "monitor",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Seen {
+    Weather(Weather),
+    Towns(Vec<Town>),
+    Music(Music),
+    /// From low to high, each from 0 to 1.
+    Spectrum(Vec<f32>),
+    Monitor(Monitor),
+    /// Its section is locked, and this is all there is to know.
+    Locked,
+    /// It can't be had, and why in plain words.
+    Trouble(String),
+}
+
+// Weather. Always Celsius and km/h. Which ones are shown is a setting.
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Weather {
+    pub place: String,
+    /// When it was asked for.
+    pub at: Timestamp,
+    pub now: Now,
+    /// The next 48, on the place's own clock.
+    pub hours: Vec<Hour>,
+    /// Today and the nine after it.
+    pub days: Vec<Day>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Town {
+    pub name: String,
+    /// Such as `Bavaria, Germany`.
+    pub within: String,
+    pub north: f64,
+    pub east: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Now {
+    pub sky: Sky,
+    pub is_day: bool,
+    pub degrees: f64,
+    pub feels: f64,
+    pub humidity: f64,
+    pub wind: f64,
+    /// Where it comes from, in degrees from north.
+    pub wind_from: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hour {
+    pub day: Date,
+    pub time: Time,
+    pub sky: Sky,
+    pub is_day: bool,
+    pub degrees: f64,
+    /// The chance of rain or snow, from 0 to 100.
+    pub wet: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Day {
+    pub day: Date,
+    pub sky: Sky,
+    pub high: f64,
+    pub low: f64,
+    pub wet: f64,
+    pub wind: f64,
+    pub sunrise: Option<Time>,
+    pub sunset: Option<Time>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sky {
+    Clear,
+    Partly,
+    Cloudy,
+    Fog,
+    Drizzle,
+    Rain,
+    Snow,
+    Storm,
+}
+
+// Music
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Music {
+    pub now: Option<Track>,
+    pub is_playing: bool,
+    /// Why it is silent, when it should play.
+    pub trouble: Option<String>,
+    /// How far it is, in seconds, when `at` was said.
+    pub position: f64,
+    pub at: Option<Timestamp>,
+    pub list: Vec<Track>,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    /// 1 is as it was made.
+    pub speed: f32,
+    /// Ten, from low to high, each from -12 to 12.
+    pub bands: Vec<f32>,
+    /// What was last looked for among the stations.
+    pub stations: Vec<Track>,
+    /// Stations and songs the user keeps.
+    pub kept: Vec<Track>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    /// Where it plays from: an address, or a file on this PC.
+    pub from: String,
+    pub song: Song,
+    pub album: Option<String>,
+    /// In seconds. A station has none.
+    pub length: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Tune {
+    /// In place of the list, from this one on.
+    Play {
+        list: Vec<Track>,
+        from: usize,
+    },
+    /// Files, folders and links, after what is there.
+    Add(Vec<String>),
+    Drop {
+        index: usize,
+    },
+    Jump {
+        index: usize,
+    },
+    Seek {
+        seconds: f64,
+    },
+    Shuffle(bool),
+    Repeat(Repeat),
+    Speed(f32),
+    Bands(Vec<f32>),
+    /// Stations by name, kind or country. No words are the ones most listened to.
+    Find {
+        words: String,
+    },
+    Keep(Track),
+    Forget {
+        from: String,
+    },
+}
+
+// The monitor. Bytes, and what is used from 0 to 100.
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Monitor {
+    pub processor: Processor,
+    pub memory: Room,
+    pub graphics: Vec<Graphics>,
+    pub disks: Vec<Disk>,
+    /// Each second.
+    pub down: u64,
+    pub up: u64,
+    /// Seconds since this PC was started.
+    pub on_for: u64,
+    /// The ones that do the most, first.
+    pub programs: Vec<Program>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Processor {
+    pub name: String,
+    pub used: f32,
+    pub cores: Vec<f32>,
+    /// In Celsius, and rough. Many PCs don't tell a normal program.
+    pub heat: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Room {
+    pub used: u64,
+    pub all: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Graphics {
+    pub name: String,
+    pub used: f32,
+    pub memory: Room,
+    pub heat: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Disk {
+    pub name: String,
+    pub room: Room,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Program {
+    pub name: String,
+    /// How many run under that name.
+    pub count: u32,
+    pub used: f32,
+    pub memory: u64,
+}

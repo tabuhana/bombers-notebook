@@ -10,6 +10,7 @@ mod line;
 mod list;
 mod lock;
 mod say;
+pub mod see;
 pub mod sound;
 mod start;
 mod talk;
