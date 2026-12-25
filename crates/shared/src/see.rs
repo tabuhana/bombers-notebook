@@ -277,6 +277,8 @@ pub struct Hour {
     /// it melts to.
     pub rain: f64,
     pub wind: f64,
+    /// As in `Now`.
+    pub wind_from: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

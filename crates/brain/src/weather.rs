@@ -20,7 +20,7 @@ const TOWNS: &str = "https://geocoding-api.open-meteo.com/v1/search";
 const NOW: &str = "temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,\
                    wind_speed_10m,wind_direction_10m";
 const HOURS: &str = "temperature_2m,precipitation_probability,weather_code,is_day,precipitation,\
-                     wind_speed_10m";
+                     wind_speed_10m,wind_direction_10m";
 const DAYS: &str = "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,\
                     precipitation_probability_max,wind_speed_10m_max";
 const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
@@ -227,6 +227,7 @@ struct Hourly {
     is_day: Vec<u8>,
     precipitation: Vec<Option<f64>>,
     wind_speed_10m: Vec<f64>,
+    wind_direction_10m: Vec<f64>,
 }
 
 #[derive(Deserialize)]
@@ -261,6 +262,7 @@ impl Said {
                 wet: hourly.precipitation_probability.get(n)?.unwrap_or(0.0),
                 rain: hourly.precipitation.get(n)?.unwrap_or(0.0),
                 wind: *hourly.wind_speed_10m.get(n)?,
+                wind_from: *hourly.wind_direction_10m.get(n)?,
             })
         };
         let clock = TimeZone::get(&zone).unwrap_or(TimeZone::UTC);
@@ -340,7 +342,8 @@ mod tests {
                      "2026-12-26T00:00"],
             "temperature_2m": [-8, -7, -1.5, -2, -5], "weather_code": [0, 1, 73, 3, 95],
             "precipitation_probability": [0, 0, 90, null, 40], "is_day": [0, 0, 1, 0, 0],
-            "precipitation": [0, 0, 1.2, null, 6.5], "wind_speed_10m": [3, 4, 21.4, 18, 30]
+            "precipitation": [0, 0, 1.2, null, 6.5], "wind_speed_10m": [3, 4, 21.4, 18, 30],
+            "wind_direction_10m": [90, 100, 310, 300, 280]
         },
         "daily": {
             "time": ["2026-12-25"], "weather_code": [95], "temperature_2m_max": [1],
@@ -370,6 +373,7 @@ mod tests {
             (Sky::Cloudy, false)
         );
         assert_eq!((weather.hours[0].rain, weather.hours[0].wind), (1.2, 21.4));
+        assert_eq!(weather.hours[0].wind_from, weather.now.wind_from);
         assert_eq!(weather.days[0].day, date(2026, 12, 25));
         assert_eq!(weather.days[0].sunset, Some(time(16, 7, 0, 0)));
         assert_eq!(weather.days[0].sky, Sky::Storm);
