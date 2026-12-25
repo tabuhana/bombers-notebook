@@ -140,7 +140,8 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - Money is counted in the smallest coin, never in fractions. A line no amount can be read from is counted in
   `unread`, and never guessed.
 - A timer is an end, never a count, so a PC that slept is right at once. A reminder that was missed rings once.
-- With a look the look shows what rang; otherwise Windows does, by the icon. The name is hidden while Clock is locked.
+- The look shows what rang, and Windows does too while the user is in another program. While Clock is locked nobody
+  is told what it was.
 - Alt+Space belongs to Bombers only inside its own window. It is never taken from the rest of Windows.
 - With a `pretend.json` in a folder that isn't the user's own, everything on the screen is answered from it: no
   internet, no sound. It is a list of `{"see": ..., "seen": ...}`, as in `Tell::Seen`.
