@@ -34,13 +34,13 @@ use tokio::time::sleep;
 
 use crate::room::News;
 use crate::settings::USUAL;
-use out::Out;
+pub use out::Out;
 pub use pipe::Pipe;
 use song::{Heard, Order, Playing, Start};
 pub use spectrum::{BARS, Spectrum};
 
 /// What everything is played at.
-const RATE: u32 = 48_000;
+pub const RATE: u32 = 48_000;
 /// What it is called in the mixer, and what it is locked with.
 pub const MUSIC: &str = "music";
 /// Previous begins the song again once it is this far, in seconds.

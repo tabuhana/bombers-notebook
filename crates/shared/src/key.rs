@@ -111,7 +111,6 @@ impl Key {
         match self.key.as_str() {
             "tab" | "f4" => self.alt,
             "escape" => self.alt || self.ctrl,
-            "space" => self.alt && !self.ctrl,
             "delete" => self.alt && self.ctrl,
             _ => false,
         }
@@ -201,7 +200,6 @@ mod tests {
         let windows = [
             "alt-tab",
             "alt-f4",
-            "alt-space",
             "ctrl-escape",
             "ctrl-alt-delete",
         ];
@@ -218,7 +216,7 @@ mod tests {
         ] {
             assert!(said.parse::<Key>().is_ok(), "{said}");
         }
-        let why = "alt-space".parse::<Key>().unwrap_err();
-        assert_eq!(why, "Alt+Space belongs to Windows");
+        let why = "alt-f4".parse::<Key>().unwrap_err();
+        assert_eq!(why, "Alt+F4 belongs to Windows");
     }
 }

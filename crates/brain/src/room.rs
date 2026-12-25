@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 
 use anyhow::{Context, Result};
+use jiff::Timestamp;
+use shared::parts::{CLOCK, Notice, Timing, Write};
 use shared::see::{See, Seen};
 use shared::{
     Ask, By, Choice, Chosen, Do, EVERYTHING, GAMES, Home, Key, Locking, Look, Mixer, NewAi, OPEN,
@@ -15,10 +17,13 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::answers::{Answers, Found};
 use crate::asker::Asker;
-use crate::list::{DISCONNECT, Here, LOCK, LOCKS, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, list};
+use crate::bell::Bell;
+use crate::clock::Clock;
+use crate::list::{DISCONNECT, FOCUS, Here, LOCK, LOCKS, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, TIMER, list};
 use crate::lock::{Lock, NO_PIN, Tried};
 use crate::mixer::{Pressed, Sounds};
 use crate::music::{MUSIC, Player, Word};
+use crate::notes;
 use crate::play_key::Playing;
 use crate::settings::{self, Kind, Settings};
 use crate::showing::Showing;
@@ -41,6 +46,7 @@ pub enum News {
     Seen(See, Box<Seen>),
     /// From the music player's own threads.
     Music(Word),
+    Notes(notes::Word),
     /// Something in the themes folder changed.
     Themes,
     /// Some were plugged in or out.
@@ -64,6 +70,10 @@ pub struct Room {
     lock: Lock,
     showing: Showing,
     player: Player,
+    clock: Clock,
+    bell: Bell,
+    /// What rang, for Windows to show.
+    rang: Vec<Notice>,
     /// What everyone knows of them.
     mixer: Mixer,
     known_lock: shared::Lock,
@@ -100,7 +110,7 @@ const NEWER: &str = "A newer Bombers is already open";
 const OLDER: &str = "An older Bombers is still running. Open the new one, and it makes room";
 /// Nobody who connects has this number.
 const PLAYER: u64 = 0;
-const LOCKED: &str = "Bombers is locked";
+const LOCKED: &str = "That is locked";
 /// What can be done all the same while it is, since it shows nothing.
 const WHILE_LOCKED: &[&str] = &[
     LOCK,
@@ -120,10 +130,14 @@ impl Room {
         let (themes, theme_troubles) = themes::all(&folder);
         let lock = Lock::open(Store::new(home), say.clone())?;
         let player = Player::new(home, say.clone());
+        let settings = Settings::open(&home.folder)?;
         let mut room = Self {
             showing: Showing::new(home, say.clone(), lock.shown(), player.pipe()),
             player,
-            settings: Settings::open(&home.folder)?,
+            clock: Clock::new(home, settings.lengths()),
+            bell: Bell::new(home),
+            rang: Vec::new(),
+            settings,
             home: home.clone(),
             folder,
             themes,
@@ -186,7 +200,11 @@ impl Room {
 
     /// Whether there is a reason to stay on.
     pub fn is_needed(&mut self) -> bool {
-        !self.who.is_empty() || self.has_icon() || self.is_window_coming()
+        // A timer rings, whatever the user chose for the rest.
+        !self.who.is_empty()
+            || self.has_icon()
+            || self.clock.is_running()
+            || self.is_window_coming()
     }
 
     pub fn is_quitting(&self) -> bool {
@@ -199,6 +217,39 @@ impl Room {
 
     pub fn notice(&mut self) -> Trouble {
         self.notice.take()
+    }
+
+    pub fn rings_at(&self) -> Option<Timestamp> {
+        self.clock.next(Timestamp::now())
+    }
+
+    /// What rang since the last time. In a test nobody has asked to hear of it.
+    pub fn rang(&mut self) -> Vec<Notice> {
+        let rang = std::mem::take(&mut self.rang);
+        if self.home.is_the_usual() { rang } else { Vec::new() }
+    }
+
+    /// Everything that has to ring by now.
+    pub fn ring(&mut self) {
+        let mut due = self.clock.due(Timestamp::now());
+        if due.is_empty() {
+            return;
+        }
+        if !self.lock.shown().shows(CLOCK) {
+            for notice in &mut due {
+                notice.text = "Something in the clock, which is locked".into();
+            }
+        }
+        if self.settings.is_on(settings::BELL) {
+            self.bell.ring(self.mixer.main, self.speakers_here());
+        }
+        for notice in &due {
+            let looks = self.who.iter().filter(|(_, who)| who.look.is_some());
+            for (id, _) in looks {
+                self.tell(*id, Tell::Notice(notice.clone()));
+            }
+        }
+        self.rang.extend(due);
     }
 
     fn has_look(&self) -> bool {
@@ -277,6 +328,21 @@ impl Room {
                     self.done.push((id, n, trouble));
                 }
             }
+            News::Notes(notes::Word::Wrote((id, n), wrote)) => {
+                let trouble = match wrote {
+                    Ok(ids) => {
+                        if !ids.is_empty() {
+                            self.tell(id, Tell::Wrote { n, ids });
+                        }
+                        None
+                    }
+                    Err(why) => Some(why),
+                };
+                self.done.push((id, n, trouble));
+            }
+            News::Notes(notes::Word::Times(reminders, places)) => {
+                self.clock.times(reminders, places);
+            }
             News::Themes => self.themes_changed = true,
             News::Speakers => self.speakers_changed = true,
             News::Press(press) => {
@@ -316,6 +382,14 @@ impl Room {
             self.known_lock = lock;
             self.tell_all(|_| Tell::Lock(self.known_lock.clone()));
             let told = self.showing.lock(self.known_lock.clone());
+            self.tell_each(told);
+        }
+        // What was missed is heard as soon as it is known.
+        self.ring();
+        self.clock.lengths = self.settings.lengths();
+        let is_new = self.clock.changed();
+        if self.showing.asks_clock(is_new) {
+            let told = self.showing.heard(See::Clock, Seen::Clock(self.clock.seen()));
             self.tell_each(told);
         }
         // It never has others make way, so there is nobody to press for.
@@ -369,6 +443,9 @@ impl Room {
                 Some(trouble) => (n, trouble),
                 None => return,
             },
+            Ask::Write { n, all } => return self.showing.notes().write((id, n), all),
+            Ask::TakeBack { n, again } => return self.showing.notes().take_back((id, n), again),
+            Ask::Time { n, to } => (n, self.clock.does(to, Timestamp::now())),
             Ask::WeatherAt { n, town } => (n, self.showing.pick(town).err()),
             Ask::Do { n, what } => match self.does(id, n, &what) {
                 Some(trouble) => (n, trouble),
@@ -503,6 +580,21 @@ impl Room {
                 self.disconnect(what.with.as_deref().unwrap_or_default())
                     .err(),
             ),
+            By::Bombers if [FOCUS, TIMER].contains(&what.id.as_str()) => {
+                if !self.lock.shown().shows(CLOCK) {
+                    return Some(Some("The clock is locked".into()));
+                }
+                let now = Timestamp::now();
+                let minutes = what.with.as_ref().and_then(|with| with.parse::<f64>().ok());
+                Some(match minutes {
+                    Some(minutes) => {
+                        let seconds = (minutes * 60.0) as u64;
+                        let name = String::new();
+                        self.clock.does(Timing::Timer { name, seconds }, now)
+                    }
+                    None => self.clock.focus_or_pause(now),
+                })
+            }
             By::Bombers => {
                 let press = match what.id.as_str() {
                     PLAY_PAUSE => self.sounds.play_or_pause(),
@@ -619,6 +711,18 @@ impl Room {
         match ask {
             Ask::WeatherAt { n, .. } => {
                 return (!lock.shows(See::Weather.section())).then_some(*n);
+            }
+            Ask::Time { n, .. } => {
+                return (!lock.shows(CLOCK)).then_some(*n);
+            }
+            // What it changes by its id is looked at where the notes are.
+            Ask::Write { n, all } => {
+                let sections = all.iter().filter_map(Write::section);
+                let is_locked = sections.into_iter().any(|section| !lock.shows(section));
+                return (is_locked || !lock.shows_anything()).then_some(*n);
+            }
+            Ask::TakeBack { n, .. } => {
+                return (!lock.shows_anything()).then_some(*n);
             }
             Ask::Tune { n, .. } => {
                 return (!lock.shows(See::Music.section())).then_some(*n);

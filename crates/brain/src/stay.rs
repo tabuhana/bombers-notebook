@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::Result;
+use jiff::Timestamp;
 use notify::{RecursiveMode, Watcher};
 use shared::{BEGAN, Home, Line, Listener};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -20,6 +21,8 @@ use crate::speakers;
 
 const ALONE: Duration = Duration::from_secs(10);
 const LAST_WORDS: Duration = Duration::from_secs(1);
+/// A PC that slept, or a clock that was set, is noticed by then.
+const RINGS_WITHIN: Duration = Duration::from_secs(20);
 /// For a window to close.
 const QUITS_WITHIN: Duration = Duration::from_secs(5);
 
@@ -79,6 +82,14 @@ async fn on(
         if let Some(words) = room.notice() {
             desktop.notice(words);
         }
+        for notice in room.rang() {
+            desktop.ring(notice);
+        }
+        let rings = room.rings_at().map(|at| {
+            let left = at.duration_since(Timestamp::now()).unsigned_abs();
+            let is_over = at <= Timestamp::now();
+            if is_over { Duration::ZERO } else { left.min(RINGS_WITHIN) }
+        });
         let alone = until(&mut alone, !room.is_needed(), ALONE);
         let quits = until(&mut quits, room.is_quitting(), QUITS_WITHIN);
         tokio::select! {
@@ -94,6 +105,7 @@ async fn on(
                 room.settle();
             }
             Some(_) = talks.join_next() => {}
+            () = sleep(rings.unwrap_or_default()), if rings.is_some() => room.settle(),
             () = sleep_until(quits.unwrap_or_else(Instant::now)), if quits.is_some() => break,
             () = sleep_until(alone.unwrap_or_else(Instant::now)), if alone.is_some() => break,
         }

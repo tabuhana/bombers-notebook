@@ -1,4 +1,4 @@
-//! What everyone has on the screen of the weather, the music and this PC. Only what somebody
+//! What everyone has on the screen of the parts, the music, the weather and this PC. Only what somebody
 //! looks at is kept up.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,6 +14,7 @@ use tokio::task::AbortHandle;
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::music::{BARS, Pipe, Spectrum};
+use crate::notes::Notes;
 use crate::room::News;
 use crate::{monitor, weather};
 
@@ -21,6 +22,7 @@ pub struct Showing {
     say: UnboundedSender<News>,
     weather: PathBuf,
     music: Arc<Pipe>,
+    notes: Notes,
     /// By who looks.
     sees: BTreeMap<u64, BTreeSet<See>>,
     running: BTreeMap<See, Running>,
@@ -36,6 +38,10 @@ enum Running {
     Task(AbortHandle),
     /// The room tells it, from the player.
     Player,
+    /// The room tells it, from the clock.
+    Clock,
+    /// The notes tell it, from their own thread.
+    Notes,
     Pretend,
 }
 
@@ -84,9 +90,10 @@ impl Drop for Running {
 impl Showing {
     pub fn new(home: &Home, say: UnboundedSender<News>, lock: Lock, music: Arc<Pipe>) -> Self {
         Self {
-            say,
             weather: weather::file(&home.folder),
             music,
+            notes: Notes::new(home, say.clone(), lock.clone()),
+            say,
             sees: BTreeMap::new(),
             running: BTreeMap::new(),
             known: BTreeMap::new(),
@@ -122,6 +129,16 @@ impl Showing {
         self.for_everyone([&see])
     }
 
+    pub fn notes(&self) -> &Notes {
+        &self.notes
+    }
+
+    /// Whether somebody looks at the clock. `is_new` when it has changed.
+    pub fn asks_clock(&self, is_new: bool) -> bool {
+        let is_clocks = matches!(self.running.get(&See::Clock), Some(Running::Clock));
+        is_clocks && (is_new || !self.known.contains_key(&See::Clock))
+    }
+
     /// Whether somebody looks at something the player has to tell. `is_new` when it has changed.
     pub fn asks_player(&self, see: &See, is_new: bool) -> bool {
         let is_players = matches!(self.running.get(see), Some(Running::Player));
@@ -130,6 +147,7 @@ impl Showing {
 
     /// What was closed is hidden, and what was opened comes.
     pub fn lock(&mut self, lock: Lock) -> Vec<(u64, Tell)> {
+        self.notes.lock(lock.clone());
         let before = std::mem::replace(&mut self.lock, lock);
         self.keep_up();
         let all: BTreeSet<See> = self.sees.values().flatten().cloned().collect();
@@ -170,6 +188,7 @@ impl Showing {
     fn keep_up(&mut self) {
         let wanted: BTreeSet<See> = self.sees.values().flatten().cloned().collect();
         let is_wanted = |see: &See| wanted.contains(see) && self.lock.shows(see.section());
+        let before = self.of_notes();
         self.running.retain(|see, _| is_wanted(see));
         let new: Vec<&See> = wanted
             .iter()
@@ -180,6 +199,16 @@ impl Showing {
             self.running.insert(see.clone(), running);
         }
         self.known.retain(|see, _| self.running.contains_key(see));
+        let notes = self.of_notes();
+        if notes != before {
+            self.notes.look(notes);
+        }
+    }
+
+    fn of_notes(&self) -> BTreeSet<See> {
+        let running = self.running.iter();
+        let notes = running.filter(|(_, running)| matches!(running, Running::Notes));
+        notes.map(|(see, _)| see.clone()).collect()
     }
 
     fn run(&self, see: &See) -> Running {
@@ -213,6 +242,17 @@ impl Showing {
                 })
             }
             See::Music | See::Songs | See::Stations => return Running::Player,
+            See::Clock => return Running::Clock,
+            See::Calendar { .. }
+            | See::Food { .. }
+            | See::Workouts { .. }
+            | See::Habits { .. }
+            | See::Moods { .. }
+            | See::Money { .. }
+            | See::Pages
+            | See::Page { .. }
+            | See::Found { .. }
+            | See::Meant { .. } => return Running::Notes,
             See::Spectrum => {
                 let music = self.music.clone();
                 tokio::spawn(async move {

@@ -251,8 +251,8 @@ pub fn found(book: &Book, words: &str) -> Result<Vec<Line>, Trouble> {
     let index = Index::of(book)?;
     let mut lines = Vec::new();
     for entry in book.things.search(words)? {
-        let places = book.things.places(entry.id)?;
-        let Some(found) = book.things.look(entry.id)? else {
+        let places = book.things.places(entry.thing)?;
+        let Some(found) = book.things.look(entry.thing)? else {
             continue;
         };
         let (path, page, text) = match &found.is {

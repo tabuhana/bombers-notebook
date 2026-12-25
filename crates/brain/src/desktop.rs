@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use anyhow::Result;
+use shared::parts::Notice;
 use tokio::sync::mpsc::UnboundedSender;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -14,12 +15,17 @@ use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
+use windows_sys::Win32::UI::Shell::{
+    NIF_INFO, NIIF_NOSOUND, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, DispatchMessageW, GetMessageW, GetSystemMetrics, MB_ICONWARNING,
+    AllowSetForegroundWindow, DispatchMessageW, GetForegroundWindow, GetMessageW, GetSystemMetrics,
+    GetWindowThreadProcessId, MB_ICONWARNING,
     MB_OK, MB_SETFOREGROUND, MSG, MessageBoxW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
     SM_CXSMICON, SM_CYSMICON, TranslateMessage, WM_APP,
 };
 
+use crate::asker::Asker;
 use crate::play_key::{PlayKey, Playing};
 use crate::room::News;
 
@@ -27,11 +33,14 @@ const OPEN: &str = "open";
 const QUIT: &str = "quit";
 /// The one `build.rs` puts in the program.
 const BOMB: u16 = 1;
+/// More than the user can turn the icon off and on again.
+const ICONS: u32 = 1000;
 
 enum Order {
     Icon(bool),
     Playing(Option<Playing>),
     Notice(String),
+    Ring(Notice),
     End,
 }
 
@@ -52,6 +61,10 @@ impl Desktop {
 
     pub fn notice(&self, words: String) {
         self.order(Order::Notice(words));
+    }
+
+    pub fn ring(&self, notice: Notice) {
+        self.order(Order::Ring(notice));
     }
 
     pub fn end(&self) {
@@ -132,6 +145,7 @@ impl Here {
                     Order::Icon(true) => {}
                     Order::Playing(playing) => self.play(playing),
                     Order::Notice(words) => notice(&words),
+                    Order::Ring(rang) => self.ring(&rang),
                     Order::End => return,
                 }
             }
@@ -149,6 +163,17 @@ impl Here {
 }
 
 impl Here {
+    // The window shows it itself while the user is in it.
+    fn ring(&self, rang: &Notice) {
+        if is_in_bombers() {
+            return;
+        }
+        let is_shown = self.icon.as_ref().is_some_and(|icon| show(icon, rang));
+        if !is_shown {
+            notice(&rang.text);
+        }
+    }
+
     // Without the key everything still plays, and the window has buttons for it.
     fn play(&mut self, playing: Option<Playing>) {
         if playing == self.playing {
@@ -162,6 +187,48 @@ impl Here {
             let _ = key.show(playing.as_ref());
         }
         self.playing = playing;
+    }
+}
+
+fn is_in_bombers() -> bool {
+    let mut process = 0;
+    // SAFETY: it only asks which program the window in front is from.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
+    Asker::of(process) == Some(Asker::Window)
+}
+
+/// As a notification of Windows, by the icon. Windows keeps it back while the user doesn't want
+/// any. It makes no sound, since Bombers has its own.
+fn show(icon: &TrayIcon, rang: &Notice) -> bool {
+    let mut data = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: icon.window_handle(),
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_NOSOUND,
+        ..Default::default()
+    };
+    fill(&mut data.szInfo, &rang.text);
+    fill(&mut data.szInfoTitle, "Bombers");
+    // The icon's number is its maker's own, and counts up. Its window has only the one.
+    (0..ICONS).any(|number| {
+        data.uID = number;
+        // SAFETY: all of it is of the size it says, and Windows copies it.
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) != 0 }
+    })
+}
+
+fn fill(to: &mut [u16], words: &str) {
+    // The last stays zero, which is where Windows stops.
+    let room = to.len() - 1;
+    let mut units = [0; 2];
+    let mut at = 0;
+    for letter in words.chars() {
+        let letter = letter.encode_utf16(&mut units);
+        if at + letter.len() > room {
+            return;
+        }
+        to[at..at + letter.len()].copy_from_slice(letter);
+        at += letter.len();
     }
 }
 

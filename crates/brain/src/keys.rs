@@ -6,6 +6,7 @@ use shared::{Do, Key};
 
 /// The ones Bombers comes with.
 const FIRST: &[(&str, &str)] = &[
+    ("alt-space", "apps"),
     ("alt-h", "home"),
     ("alt-w", "close"),
     ("alt-f", "expand"),

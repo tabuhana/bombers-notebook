@@ -7,10 +7,21 @@ use crate::settings::{self, Ai, Kind, Setting};
 /// The built-in parts.
 const PARTS: &[(&str, &str, &str)] = &[
     ("notebook", "Notebook", "notes write pages"),
-    ("calendar", "Calendar", "events days month reminders"),
+    ("calendar", "Calendar", "events days month year to-do tasks"),
     ("weather", "Weather", "rain sun forecast temperature"),
     ("moods", "Moods", "feelings jars"),
-    ("food", "Food", "meals eat health"),
+    ("habits", "Habits", "streak daily heat map track goals"),
+    (
+        "fitness",
+        "Fitness",
+        "food meals eat calories workouts exercise gym weight health",
+    ),
+    ("money", "Money", "finance bank book spending budgets bills"),
+    (
+        "clock",
+        "Clock",
+        "timers pomodoro focus reminders alarm world time",
+    ),
     ("music", "Music", "player radio stations songs lofi"),
     (
         "monitor",
@@ -94,6 +105,10 @@ pub const LOCKS: &str = "locks";
 pub const PLAY_PAUSE: &str = "play-pause";
 pub const NEXT: &str = "next";
 pub const PREVIOUS: &str = "previous";
+/// Begins, pauses and goes on.
+pub const FOCUS: &str = "focus";
+/// In minutes.
+pub const TIMER: &str = "timer";
 pub const DISCONNECT: &str = "disconnect";
 
 /// What the brain does itself that is no setting.
@@ -101,6 +116,7 @@ const OWN: &[(&str, &str, &str)] = &[
     (PLAY_PAUSE, "Play or pause", "music song stop sound media"),
     (NEXT, "Next song", "music skip track media"),
     (PREVIOUS, "Previous song", "music back track media"),
+    (FOCUS, "Focus", "pomodoro work start pause timer clock"),
     (LOCK, "Lock", "close pin password private hide"),
     (
         QUIT,
@@ -177,6 +193,18 @@ pub fn list(here: Here, look: Option<&Look>) -> Vec<Thing> {
         takes: Takes::Nothing,
         of: Vec::new(),
     }));
+    list.push(Thing {
+        id: TIMER.into(),
+        name: "Timer".into(),
+        words: "clock minutes countdown alarm egg".into(),
+        by: By::Bombers,
+        sort: Sort::Action,
+        takes: Takes::Number {
+            least: 1.0,
+            most: 1440.0,
+        },
+        of: Vec::new(),
+    });
     list
 }
 

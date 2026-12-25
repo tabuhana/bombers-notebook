@@ -4,7 +4,9 @@
 mod ai;
 mod answers;
 mod asker;
+mod bell;
 mod cards;
+mod clock;
 mod confirm;
 pub mod desktop;
 mod keys;
@@ -14,6 +16,7 @@ mod mixer;
 mod monitor;
 mod music;
 mod network;
+mod notes;
 pub mod open;
 mod pin;
 mod play_key;

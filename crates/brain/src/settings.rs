@@ -8,6 +8,7 @@ use anyhow::Result;
 use shared::{Chosen, Do, Key, Theme, Value, typed};
 use toml::{Table, Value as Saved};
 
+use crate::clock::Lengths;
 use crate::{keys, themes};
 
 pub struct Setting {
@@ -49,6 +50,12 @@ struct Each<T> {
 pub const BACKGROUND: &str = "background";
 /// How long nothing happens before what is locked closes. The look counts, as it knows.
 pub const LOCK_AFTER: &str = "lock-after";
+/// Whether reminders and timers can be heard.
+pub const BELL: &str = "bell";
+/// Of Pomodoro, in minutes.
+pub const FOCUS: &str = "focus-length";
+pub const BREAK: &str = "break-length";
+pub const LONG_BREAK: &str = "long-break-length";
 /// Whether it starts with Windows.
 pub const STARTUP: &str = "startup";
 pub const ON: &str = "on";
@@ -246,6 +253,34 @@ pub const ALL: &[Setting] = &[
         words: "allow permission talk chat ask",
         kind: ON_OR_OFF,
         starts: Starts::Word(OFF),
+    },
+    Setting {
+        id: BELL,
+        name: "Sound of reminders and timers",
+        words: "bell ring clock alarm pomodoro silent",
+        kind: ON_OR_OFF,
+        starts: Starts::Word(ON),
+    },
+    Setting {
+        id: FOCUS,
+        name: "Focus length",
+        words: "pomodoro minutes work clock",
+        kind: Kind::Number(1.0, 180.0),
+        starts: Starts::Number(25.0),
+    },
+    Setting {
+        id: BREAK,
+        name: "Break length",
+        words: "pomodoro minutes short rest clock",
+        kind: Kind::Number(1.0, 60.0),
+        starts: Starts::Number(5.0),
+    },
+    Setting {
+        id: LONG_BREAK,
+        name: "Long break length",
+        words: "pomodoro minutes rest clock",
+        kind: Kind::Number(1.0, 120.0),
+        starts: Starts::Number(15.0),
     },
     Setting {
         id: BACKGROUND,
@@ -635,6 +670,20 @@ impl Settings {
 
     pub fn is_on(&self, id: &str) -> bool {
         self.word(id) == ON
+    }
+
+    /// Of a setting in minutes.
+    fn seconds(&self, id: &str) -> u64 {
+        let minutes: f64 = self.word(id).parse().unwrap_or(1.0);
+        (minutes * 60.0) as u64
+    }
+
+    pub fn lengths(&self) -> Lengths {
+        Lengths {
+            focus: self.seconds(FOCUS),
+            short: self.seconds(BREAK),
+            long: self.seconds(LONG_BREAK),
+        }
     }
 
     pub fn turn_off(&mut self, id: &str) {
