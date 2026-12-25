@@ -56,12 +56,9 @@ impl Stretch {
 
     /// The last of the song.
     pub fn finish(&mut self, to: &mut Vec<f32>) {
+        // The end of the last piece is also what is held first.
+        let taken = self.end.len();
         to.append(&mut self.end);
-        let taken = if self.rest == 0.0 && self.held.is_empty() {
-            0
-        } else {
-            OVER * 2
-        };
         to.extend(self.held.drain(..).skip(taken));
         self.rest = 0.0;
     }
