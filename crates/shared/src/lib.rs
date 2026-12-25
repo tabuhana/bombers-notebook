@@ -9,6 +9,7 @@ mod key;
 mod line;
 mod list;
 mod lock;
+pub mod parts;
 mod say;
 pub mod see;
 pub mod sound;

@@ -5,6 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::parts::{Notice, Timing, Write};
 use crate::see::{See, Seen, Town, Tune};
 use crate::{
     Choice, Do, Key, Lock, Locking, Mixer, NewAi, Press, Question, Secret, Sound, Theme, Thing,
@@ -63,6 +64,12 @@ pub enum Ask {
     Sees(Vec<See>),
     /// Answered with `Done`, after everyone who sees it has been told.
     Tune { n: u64, to: Tune },
+    /// Something in the user's notes. What is new gets its ids in `Wrote`, and then comes `Done`.
+    Write { n: u64, all: Vec<Write> },
+    /// Takes the last change of the notes back, or does it again.
+    TakeBack { n: u64, again: bool },
+    /// Timers, and Pomodoro.
+    Time { n: u64, to: Timing },
     /// Where the weather is for, among what `See::Towns` found.
     WeatherAt { n: u64, town: Town },
     /// Only from Bombers' own window. `Done` comes once the AI has said which models it has.
@@ -94,6 +101,13 @@ pub enum Tell {
         id: String,
         press: Press,
     },
+    /// The ids of what a `Write` made, in its order. None for a change that made nothing.
+    Wrote {
+        n: u64,
+        ids: Vec<Option<String>>,
+    },
+    /// A reminder, or a timer that ended. Bombers rings itself, and this is to show it.
+    Notice(Notice),
     /// The next piece of an AI's answer.
     Words {
         n: u64,

@@ -1,15 +1,59 @@
-//! What a look can show that Bombers knows: the music, the weather and this PC.
+//! What a look can show that Bombers knows: the parts, the music, the weather and this PC.
 
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use serde::{Deserialize, Serialize};
 
-use crate::Song;
+use crate::parts::{
+    CALENDAR, CLOCK, Calendar, Clock, FITNESS, Food, HABITS, Habits, Line, MONEY, MOODS, Meant,
+    Money, Moods, NOTEBOOK, Page, Pages, Workouts,
+};
+use crate::{EVERYTHING, Song};
 
 /// Something a look has on the screen right now, small or full.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum See {
+    /// Both days are in it, here and below.
+    Calendar {
+        from: Date,
+        to: Date,
+    },
+    Food {
+        from: Date,
+        to: Date,
+    },
+    Workouts {
+        from: Date,
+        to: Date,
+    },
+    Habits {
+        from: Date,
+        to: Date,
+    },
+    Moods {
+        from: Date,
+        to: Date,
+    },
+    Money {
+        from: Date,
+        to: Date,
+    },
+    Clock,
+    /// Every page there is.
+    Pages,
+    /// One of them, by its id.
+    Page {
+        id: String,
+    },
+    /// What the notebook finds for these words.
+    Found {
+        words: String,
+    },
+    /// What a line could be that somebody is typing.
+    Meant {
+        line: String,
+    },
     Weather,
     /// Towns by name, to pick the one the weather is for.
     Towns {
@@ -30,6 +74,14 @@ impl See {
     /// What it belongs to, among what can be opened and locked.
     pub fn section(&self) -> &'static str {
         match self {
+            See::Calendar { .. } => CALENDAR,
+            See::Food { .. } | See::Workouts { .. } => FITNESS,
+            See::Habits { .. } => HABITS,
+            See::Moods { .. } => MOODS,
+            See::Money { .. } => MONEY,
+            See::Clock => CLOCK,
+            See::Pages | See::Page { .. } | See::Found { .. } => NOTEBOOK,
+            See::Meant { .. } => EVERYTHING,
             See::Weather | See::Towns { .. } => "weather",
             See::Music | See::Songs | See::Stations | See::Spectrum => "music",
             See::Monitor => "monitor",
@@ -40,6 +92,18 @@ impl See {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Seen {
+    Calendar(Calendar),
+    Food(Food),
+    Workouts(Workouts),
+    Habits(Habits),
+    Moods(Moods),
+    Money(Money),
+    Clock(Clock),
+    Pages(Pages),
+    /// None when it is gone.
+    Page(Option<Page>),
+    Found(Vec<Line>),
+    Meant(Vec<Meant>),
     Weather(Weather),
     Towns(Vec<Town>),
     Music(Music),
