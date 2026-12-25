@@ -1,6 +1,6 @@
 //! Who can be heard, how loud each should be, and which one the play key is for.
 
-use shared::{Choice, Level, Mixer, Press, Sound, SoundKind};
+use shared::{Level, Mixer, Press, Sound, SoundKind};
 
 use crate::settings::Settings;
 
@@ -59,16 +59,6 @@ impl Sounds {
 
     pub fn left(&mut self, who: u64) -> Vec<Pressed> {
         self.said(who, Vec::new())
-    }
-
-    /// What can have a level of its own.
-    pub fn choices(&self) -> Vec<Choice> {
-        let mut choices: Vec<_> = self.all.iter().map(|held| &held.sound).collect();
-        choices.dedup_by(|a, b| a.id == b.id);
-        let choices = choices.into_iter();
-        choices
-            .map(|sound| Choice::new(&sound.id, &sound.name, ""))
-            .collect()
     }
 
     pub fn mixer(&self, settings: &Settings, speakers: Option<String>) -> Mixer {
@@ -178,6 +168,7 @@ mod tests {
             id: id.into(),
             name: id.into(),
             kind,
+            section: None,
             is_playing,
             has_music: false,
             song: None,

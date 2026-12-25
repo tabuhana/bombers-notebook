@@ -1,7 +1,7 @@
 //! What is locked, what the PIN has opened, and how long to wait after a wrong one.
 
 use std::collections::BTreeSet;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -17,13 +17,15 @@ use crate::store::Store;
 const FIRST_WAIT: u64 = 1000;
 const LONGEST_WAIT: u64 = 60 * 60 * 1000;
 
-pub const NO_PIN: &str = "Make a PIN first, in the settings";
+pub const NO_PIN: &str = "Make a PIN first, under What is locked";
 
 pub struct Lock {
     store: Store,
     say: UnboundedSender<News>,
     kept: Option<Kept>,
     open: BTreeSet<String>,
+    /// The PC's clock can be set forward, and this can't. What is kept is for after a restart.
+    waits: Option<Instant>,
     /// Many at once would all count as the first.
     is_trying: bool,
     is_the_user: fn() -> Result<(), String>,
@@ -67,6 +69,7 @@ impl Lock {
             store,
             say,
             open: BTreeSet::new(),
+            waits: None,
             is_trying: false,
             is_the_user: confirm::it_is_the_user,
         })
@@ -108,22 +111,22 @@ impl Lock {
         {
             return Err(format!("Use at least {} characters", pin::LEAST));
         }
+        let left = self.left();
         let check = match (&mut self.kept, &to) {
             (None, Locking::NewPin(_)) => Check::Nothing,
             (None, _) => return Err(NO_PIN.into()),
             (Some(_), Locking::Forgotten(_)) => Check::Windows(self.is_the_user),
             (Some(kept), _) => {
                 let pin = pin.ok_or("Type your PIN first")?;
-                let now = now();
-                let left = kept.left(now);
                 if left > 0 {
                     return Err(again(left));
                 }
                 // Kept before it is tried, or stopping Bombers in between makes it free.
                 let mut counted = kept.clone();
-                counted.count(now);
+                let wait = counted.count(now());
                 keep(&self.store, &counted)?;
                 *kept = counted;
+                self.waits = Some(Instant::now() + Duration::from_millis(wait));
                 Check::Pin(pin, kept.pin.clone())
             }
         };
@@ -143,8 +146,7 @@ impl Lock {
             Ok(new) => new,
             Err(Not::Because(why)) => return Err(why),
             Err(Not::Wrong) => {
-                let left = self.kept.as_mut().map_or(0, |kept| kept.left(now()));
-                return Err(format!("That isn't your PIN. {}", again(left)));
+                return Err(format!("That isn't your PIN. {}", again(self.left())));
             }
         };
         if !is_here {
@@ -152,7 +154,7 @@ impl Lock {
         }
         if tried.to == Locking::Off {
             self.store.forget_lock().map_err(|why| why.to_string())?;
-            self.kept = None;
+            (self.kept, self.waits) = (None, None);
             self.open.clear();
             return Ok(());
         }
@@ -170,8 +172,15 @@ impl Lock {
         keep(&self.store, &kept)?;
         self.open.extend(opens);
         self.open.retain(|id| kept.locked.contains(id));
-        self.kept = Some(kept);
+        (self.kept, self.waits) = (Some(kept), None);
         Ok(())
+    }
+
+    fn left(&mut self) -> u64 {
+        match self.waits {
+            Some(until) => millis(until.saturating_duration_since(Instant::now())),
+            None => self.kept.as_mut().map_or(0, |kept| kept.left(now())),
+        }
     }
 }
 
@@ -180,10 +189,11 @@ fn keep(store: &Store, kept: &Kept) -> Result<(), String> {
 }
 
 impl Kept {
-    fn count(&mut self, now: u64) {
-        let wait = FIRST_WAIT << self.tries.min(20);
+    fn count(&mut self, now: u64) -> u64 {
+        let wait = (FIRST_WAIT << self.tries.min(20)).min(LONGEST_WAIT);
         self.tries = self.tries.saturating_add(1);
-        self.next_try = now + wait.min(LONGEST_WAIT);
+        self.next_try = now + wait;
+        wait
     }
 
     // A clock that is set back must not make it years.
@@ -215,7 +225,11 @@ impl Check {
 
 fn now() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    u64::try_from(since.unwrap_or(Duration::ZERO).as_millis()).unwrap_or(u64::MAX / 2)
+    millis(since.unwrap_or(Duration::ZERO))
+}
+
+fn millis(long: Duration) -> u64 {
+    u64::try_from(long.as_millis()).unwrap_or(u64::MAX / 2)
 }
 
 fn again(left: u64) -> String {
@@ -273,6 +287,11 @@ mod tests {
         }
 
         fn has_waited(&mut self) {
+            self.sets_the_clock_forward();
+            self.lock.waits = None;
+        }
+
+        fn sets_the_clock_forward(&mut self) {
             self.lock.kept.as_mut().unwrap().next_try = 0;
         }
 
@@ -349,6 +368,11 @@ mod tests {
             let why = pc.does("1111", open("moods")).unwrap_err();
             assert!(why.starts_with("That isn't your PIN"), "{why}");
         }
+        let next_try = pc.lock.kept.as_ref().unwrap().next_try;
+        pc.sets_the_clock_forward();
+        let why = pc.does("7351", open("moods")).unwrap_err();
+        assert!(why.starts_with("Try again in"), "{why}");
+        pc.lock.kept.as_mut().unwrap().next_try = next_try;
         pc.starts_again();
         assert!(pc.lock.shown().next_try.is_some());
         // The right one has to wait as well.

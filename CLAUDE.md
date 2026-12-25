@@ -103,6 +103,9 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - The PIN comes in with `Ask::Lock`, only from Bombers' own window, and is kept as what Argon2id makes of it, in
   Windows' password store together with what is locked. If that can't be read, Bombers doesn't start: it would be open.
 - A try is counted and saved before it is looked at, and each wrong one doubles the wait, up to an hour. One at a time.
+- The wait is counted with a clock nobody can set; the time that is kept is only for after a restart.
+- A sound says which `section` it is from. While that is closed its name and song are hidden, also in Windows.
+- `lock` without a PIN has the look open `locks`, where one is made.
 - Anyone may close (`lock`). While all of Bombers is closed only what is in `WHILE_LOCKED` is done.
 - It hides, and scrambles nothing: whoever opens the files elsewhere can read them. The settings have to say so.
 - With no AI connected, nothing of it is on the list. That is also how a look knows whether to show the Agent icon.

@@ -55,6 +55,12 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
         "ascii art relax idle watch",
         false,
     ),
+    (
+        LOCKS,
+        "What is locked",
+        "pin password private hide sections notebook moods change",
+        false,
+    ),
     ("undo", "Undo", "back mistake", false),
     ("redo", "Redo", "again forward", false),
     ("minimize", "Minimize", "window hide small", false),
@@ -74,6 +80,8 @@ const LOOKS: &[(&str, &str, &str, bool)] = &[
 
 pub const QUIT: &str = "quit";
 pub const LOCK: &str = "lock";
+/// Where the user makes a PIN and says what is locked.
+pub const LOCKS: &str = "locks";
 /// One key does both.
 pub const PLAY_PAUSE: &str = "play-pause";
 pub const NEXT: &str = "next";

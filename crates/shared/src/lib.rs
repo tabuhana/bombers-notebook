@@ -22,7 +22,7 @@ pub use interprocess::local_socket::tokio::Listener;
 pub use key::Key;
 pub use line::{Hears, Line, Tells, accept, open};
 pub use list::{By, Choice, Do, OPEN, SAME, Takes, Thing, Wrong, typed};
-pub use lock::{EVERYTHING, Lock, Locking};
+pub use lock::{EVERYTHING, GAMES, Lock, Locking};
 pub use say::{Ask, Chosen, Look, SPEAKS, State, Tell, VERSION, Value};
 pub use sound::{Level, Mixer, Press, Song, Sound, SoundKind};
 pub use start::{BEGAN, STAY, connect, program, take_over};

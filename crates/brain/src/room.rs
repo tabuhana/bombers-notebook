@@ -7,14 +7,14 @@ use std::process::Child;
 
 use anyhow::{Context, Result};
 use shared::{
-    Ask, By, Choice, Chosen, Do, EVERYTHING, Home, Key, Locking, Look, Mixer, NewAi, OPEN, Press,
-    Question, SAME, SPEAKS, Secret, State, Tell, Theme, Thing, VERSION, Wrong,
+    Ask, By, Choice, Chosen, Do, EVERYTHING, GAMES, Home, Key, Locking, Look, Mixer, NewAi, OPEN,
+    Press, Question, SAME, SPEAKS, Secret, Sound, State, Tell, Theme, Thing, VERSION, Wrong,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::answers::{Answers, Found};
 use crate::asker::Asker;
-use crate::list::{DISCONNECT, Here, LOCK, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, list};
+use crate::list::{DISCONNECT, Here, LOCK, LOCKS, NEXT, PLAY_PAUSE, PREVIOUS, QUIT, list};
 use crate::lock::{Lock, NO_PIN, Tried};
 use crate::mixer::{Pressed, Sounds};
 use crate::play_key::Playing;
@@ -163,8 +163,8 @@ impl Room {
     /// For the play key. Only the user's own Bombers takes it.
     pub fn playing(&self) -> Option<Playing> {
         let mut playing = self.sounds.playing()?.clone();
-        if !self.lock.shown().shows(&playing.id) {
-            playing.song = None;
+        if !self.lock.shown().shows_sound(&playing) {
+            hide(&mut playing);
         }
         self.home.is_the_usual().then(|| Playing::of(&playing))
     }
@@ -290,6 +290,9 @@ impl Room {
         }
         let mixer = self.mix();
         if mixer != self.mixer {
+            if heard(&mixer) != heard(&self.mixer) {
+                self.tell_lists();
+            }
             self.mixer = mixer;
             self.tell_all(|_| Tell::Mixer(self.mixer.clone()));
         }
@@ -316,9 +319,8 @@ impl Room {
                 return;
             }
             Ask::Sounds(sounds) => {
-                let had = self.sounds.choices();
                 let presses = self.sounds.said(id, sounds);
-                return self.heard_of(&had, presses);
+                return self.pass_presses(presses);
             }
             Ask::Do { n, what } => match self.does(id, n, &what) {
                 Some(trouble) => (n, trouble),
@@ -404,9 +406,8 @@ impl Room {
         let why = "The window closed before it was done";
         let told = left.map(|(_, (asker, n))| (asker, n, Some(why.to_owned())));
         self.done.extend(told.filter(|(asker, ..)| *asker != id));
-        let had = self.sounds.choices();
         let presses = self.sounds.left(id);
-        self.heard_of(&had, presses);
+        self.pass_presses(presses);
     }
 
     /// None when a look does it, and answers later.
@@ -433,7 +434,17 @@ impl Room {
                 self.quit();
                 Some(None)
             }
-            By::Bombers if what.id == LOCK => Some((!self.lock.close()).then(|| NO_PIN.into())),
+            By::Bombers if what.id == LOCK => {
+                if self.lock.close() {
+                    return Some(None);
+                }
+                // There is no PIN yet, so it opens where one is made.
+                let makes = Do::new(LOCKS);
+                match makes.check(&list) {
+                    Ok(_) if self.in_use.is_some() => self.pass_on(id, n, &makes),
+                    _ => Some(Some(NO_PIN.into())),
+                }
+            }
             By::Bombers if what.id == DISCONNECT => Some(
                 self.disconnect(what.with.as_deref().unwrap_or_default())
                     .err(),
@@ -458,12 +469,9 @@ impl Room {
         }
     }
 
-    fn heard_of(&self, had: &[Choice], presses: Vec<Pressed>) {
+    fn pass_presses(&self, presses: Vec<Pressed>) {
         for press in presses {
             self.pass_press(Some(press));
-        }
-        if self.sounds.choices() != had {
-            self.tell_lists();
         }
     }
 
@@ -475,8 +483,8 @@ impl Room {
         let mut mixer = self.sounds.mixer(&self.settings, speakers);
         let lock = self.lock.shown();
         for level in &mut mixer.sounds {
-            if !lock.shows(&level.sound.id) {
-                level.sound.song = None;
+            if !lock.shows_sound(&level.sound) {
+                hide(&mut level.sound);
             }
         }
         mixer
@@ -561,7 +569,9 @@ impl Room {
             let opens = opens.map_or(&[][..], Thing::choices);
             // One that is gone for now stays locked for when it is back.
             let can_be = |id: &&String| {
-                *id == EVERYTHING || self.lock.has(id) || opens.iter().any(|open| open.id == **id)
+                [EVERYTHING, GAMES].contains(&id.as_str())
+                    || self.lock.has(id)
+                    || opens.iter().any(|open| open.id == **id)
             };
             if let Some(unknown) = these.iter().find(|id| !can_be(id)) {
                 return Err(format!("There is no {unknown} to lock"));
@@ -701,7 +711,7 @@ impl Room {
         let here = Here {
             themes: &self.themes,
             speakers: &self.speakers,
-            sounds: &self.sounds.choices(),
+            sounds: &heard(&self.mix()),
             ais: &self.settings.ais(),
         };
         list(here, look)
@@ -723,6 +733,21 @@ impl Room {
             self.tell(*id, tell(*id));
         }
     }
+}
+
+/// What can have a level of its own.
+fn heard(mixer: &Mixer) -> Vec<Choice> {
+    let mut sounds: Vec<_> = mixer.sounds.iter().map(|level| &level.sound).collect();
+    sounds.dedup_by(|a, b| a.id == b.id);
+    let sounds = sounds.into_iter();
+    sounds
+        .map(|sound| Choice::new(&sound.id, &sound.name, ""))
+        .collect()
+}
+
+fn hide(sound: &mut Sound) {
+    sound.name = "Locked".into();
+    sound.song = None;
 }
 
 #[cfg(test)]

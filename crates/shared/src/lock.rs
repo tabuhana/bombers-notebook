@@ -4,10 +4,12 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Secret;
+use crate::{Secret, Sound};
 
 /// All of Bombers, among what can be locked. The rest go by their id in `open`.
 pub const EVERYTHING: &str = "everything";
+/// All games together, with their menu.
+pub const GAMES: &str = "games";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -30,6 +32,12 @@ impl Lock {
     /// Whether anything of Bombers may be.
     pub fn shows_anything(&self) -> bool {
         !self.is_closed(EVERYTHING)
+    }
+
+    /// Whether its name and its song may be.
+    pub fn shows_sound(&self, sound: &Sound) -> bool {
+        let section = sound.section.as_deref();
+        section.map_or_else(|| self.shows_anything(), |section| self.shows(section))
     }
 
     /// For a copy from before: what was open then isn't now.

@@ -2,7 +2,7 @@
 
 mod installed;
 
-use shared::{Ask, EVERYTHING, Lock, Locking, Press, Secret, Song, Sound, SoundKind, Tell};
+use shared::{Ask, EVERYTHING, GAMES, Lock, Locking, Press, Secret, Song, Sound, SoundKind, Tell};
 
 use installed::{Pc, Tool, says};
 
@@ -120,8 +120,9 @@ fn nothing_gets_past_the_lock_of_all_of_bombers() {
     let mut window = pc.window();
     let music = Sound {
         id: "music".into(),
-        name: "Music".into(),
+        name: "A private game".into(),
         kind: SoundKind::Music,
+        section: Some(GAMES.into()),
         is_playing: true,
         has_music: false,
         song: Some(Song {
@@ -133,8 +134,11 @@ fn nothing_gets_past_the_lock_of_all_of_bombers() {
     window.say(|_| Ask::Sounds(vec![music]));
     assert_eq!(window.does("volume 40"), None);
     let song = |tool: &Tool| {
-        let mixer = &tool.state.as_ref().unwrap().mixer;
-        mixer.level("music").unwrap().sound.song.is_some()
+        let state = tool.state.as_ref().unwrap();
+        let said = serde_json::to_string(state).unwrap();
+        let shows = said.contains("a private song");
+        assert_eq!(said.contains("A private game"), shows, "{said}");
+        shows
     };
     assert!(song(&window));
 
@@ -157,4 +161,9 @@ fn nothing_gets_past_the_lock_of_all_of_bombers() {
     assert_eq!(asks(&mut window, Some(PIN), open(EVERYTHING)), None);
     assert_eq!(window.does("theme nord"), None);
     assert!(song(&window));
+
+    // Locked by itself, what it is from hides it as well.
+    assert_eq!(asks(&mut window, Some(PIN), these(&[GAMES])), None);
+    assert_eq!(window.does("volume 60"), None);
+    assert!(lock(&window).shows("weather") && !song(&window));
 }

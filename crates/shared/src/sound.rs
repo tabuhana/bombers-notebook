@@ -10,6 +10,9 @@ pub struct Sound {
     pub id: String,
     pub name: String,
     pub kind: SoundKind,
+    /// What it is from, among what can be locked.
+    #[serde(default)]
+    pub section: Option<String>,
     pub is_playing: bool,
     /// Music stops for it.
     #[serde(default)]

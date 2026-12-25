@@ -181,6 +181,7 @@ impl Side {
             kind,
             is_playing,
             has_music: false,
+            section: None,
             song: None,
             can: match kind {
                 SoundKind::Music => vec![Press::Play, Press::Pause],
@@ -224,6 +225,25 @@ fn what_a_window_does_is_done_by_the_window() {
         let n = loop {
             if let Tell::Do { n, what } = window.next() {
                 assert_eq!(what, Do::new("open").with("gifts"));
+                break n;
+            }
+        };
+        window.talk.say(Ask::Done { n, trouble: None });
+        assert_eq!(asked.join().unwrap(), None);
+    });
+}
+
+#[test]
+fn locking_without_a_pin_opens_where_one_is_made() {
+    let pc = Pc::new();
+    let mut look = Look::default();
+    look.can.insert("locks".into(), Vec::new());
+    let mut window = pc.talk(Some(look));
+    std::thread::scope(|scope| {
+        let asked = scope.spawn(|| pc.other().does("lock"));
+        let n = loop {
+            if let Tell::Do { n, what } = window.next() {
+                assert_eq!(what, Do::new("locks"));
                 break n;
             }
         };
