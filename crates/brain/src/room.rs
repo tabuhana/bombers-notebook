@@ -662,7 +662,12 @@ impl Room {
         if app.is_some_and(|app| !self.lock.shown().shows(app)) {
             return Some(Some(LOCKED.into()));
         }
-        match thing.by {
+        // The window has no place for one that opens its own.
+        let by = match app.is_some_and(|app| self.apps.has_own_window(app)) {
+            true => By::Bombers,
+            false => thing.by,
+        };
+        match by {
             By::Look => self.pass_on(id, n, what),
             By::Bombers if what.id == QUIT => {
                 self.quit();

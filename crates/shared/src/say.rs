@@ -14,7 +14,7 @@ use crate::{
 /// Goes up when a message changes in a way the other side can't read.
 pub const SPEAKS: u32 = 7;
 /// Of Bombers as a whole, with its window. Every one the user gets has the next number.
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -154,7 +154,8 @@ pub struct State {
 }
 
 /// What a look can do of the list, with what it has to choose from. With `start` in it, the added
-/// apps open in the look, and what there is to choose stays Bombers' own.
+/// apps open in the look, and what there is to choose stays Bombers' own. One with an `own_window`
+/// opens outside it all the same.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     pub can: BTreeMap<String, Vec<Choice>>,

@@ -89,6 +89,11 @@ impl Apps {
         true
     }
 
+    /// Whether it can't be shown inside Bombers' window.
+    pub fn has_own_window(&self, id: &str) -> bool {
+        self.all.iter().any(|app| app.id == id && app.own_window)
+    }
+
     /// `Word::Opened` comes once its window is there. It stays when Bombers quits.
     pub fn open(&self, asked: Asked, id: &str) {
         let (program, say) = (self.run(&["open", id, "--json"]), self.say.clone());
@@ -195,6 +200,9 @@ struct App {
     name: String,
     owner: String,
     icon: Option<Icon>,
+    // A Link from before there were any doesn't say.
+    #[serde(default)]
+    own_window: bool,
 }
 
 #[derive(Deserialize)]
@@ -221,6 +229,7 @@ fn read(said: &str) -> Option<Vec<Choice>> {
         let icon = app.icon.as_ref().map(|icon| &icon.file);
         Choice {
             picture: icon.filter(|file| Path::new(file).is_absolute()).cloned(),
+            own_window: app.own_window,
             ..Choice::new(&app.id, &shown, &format!("{owner} added app link github"))
         }
     });
@@ -286,5 +295,10 @@ mod tests {
         assert_eq!(all[0].picture.as_deref(), Some("D:\\apps\\icon.png"));
         assert!(all[1].picture.is_none() && all[2].picture.is_none());
         assert!(read("no apps").is_none());
+        assert!(!all.iter().any(|app| app.own_window));
+
+        let fort = app("d-fort", "Fort", "d", r#"null,"own_window":true"#);
+        let all = read(&format!(r#"{{"apps":[{fort}]}}"#)).unwrap();
+        assert!(all[0].own_window);
     }
 }

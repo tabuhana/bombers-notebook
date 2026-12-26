@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use bombers_brain::store::Store;
 use shared::see::{See, Seen};
-use shared::{Ask, Do, FOLDER, Home, NewAi, Question, Secret, Speaker, State, Tell, Turn};
+use shared::{Ask, Do, FOLDER, Home, Look, NewAi, Question, Secret, Speaker, State, Tell, Turn};
 
 #[path = "../folder/mod.rs"]
 mod folder;
@@ -64,8 +64,14 @@ impl Pc {
     }
 
     pub fn runs(&self, name: &str) -> Tool {
+        self.runs_as(name, None)
+    }
+
+    fn runs_as(&self, name: &str, look: Option<&Look>) -> Tool {
+        let look = look.map(|look| serde_json::to_string(look).unwrap());
         let mut program = Command::new(self.file(name))
             .arg(self.program())
+            .args(look)
             .env(FOLDER, self.folder.path())
             // Or the user's own notes and apps would be the ones that are tested.
             .env_remove("TATL_HOME")
@@ -98,6 +104,11 @@ impl Pc {
 
     pub fn window(&self) -> Tool {
         self.runs("program/happy-mask.exe")
+    }
+
+    /// The one that is drawn, with what it can do itself.
+    pub fn window_that(&self, look: &Look) -> Tool {
+        self.runs_as("program/happy-mask.exe", Some(look))
     }
 
     pub fn link(&self) -> Tool {

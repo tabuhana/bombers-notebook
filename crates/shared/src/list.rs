@@ -67,6 +67,9 @@ pub struct Choice {
     /// A file on this PC, for one that brings its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
+    /// An added app that can't be shown inside another window.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_window: bool,
 }
 
 impl Choice {
@@ -76,6 +79,7 @@ impl Choice {
             name: name.into(),
             words: words.into(),
             picture: None,
+            own_window: false,
         }
     }
 }

@@ -12,11 +12,13 @@ fn main() {
         return is_link(&words);
     }
     let program = PathBuf::from(&words[0]);
+    // What it can do itself, for one that is the window.
+    let look = words.get(1).map(|look| serde_json::from_str(look).unwrap());
     let hear = |heard| match heard {
         Heard::Tell(tell) => println!("{}", serde_json::to_string(&tell).unwrap()),
         Heard::Lost(why) => eprintln!("{why}"),
     };
-    let talk = Talk::open(Home::find().unwrap(), &program, None, hear).unwrap();
+    let talk = Talk::open(Home::find().unwrap(), &program, look, hear).unwrap();
     for line in std::io::stdin().lock().lines() {
         talk.say(serde_json::from_str(&line.unwrap()).unwrap());
     }
