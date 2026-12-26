@@ -251,7 +251,7 @@ fn file(path: &Path) -> File {
         Ok(all) => match all.pointer("/state/data") {
             Some(Value::Object(data)) if data.is_empty() => File::Empty,
             Some(Value::Object(data)) => File::Is(data.clone()),
-            _ => File::Unread("It isn't what an app of the old Bombers writes".into()),
+            _ => File::Unread("It isn't what the old Bombers writes".into()),
         },
         Err(why) => File::Unread(why.to_string()),
     }

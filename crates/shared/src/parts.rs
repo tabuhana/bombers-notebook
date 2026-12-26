@@ -1,4 +1,4 @@
-//! The built-in parts: what they show of the user's notes, and how they change them. All of it
+//! The parts, which are the pre-built apps: what they show of the user's notes, and how they change them. All of it
 //! is in Termina, so `tatl` sees the same.
 
 use jiff::Timestamp;

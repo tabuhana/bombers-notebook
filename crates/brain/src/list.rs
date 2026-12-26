@@ -4,7 +4,7 @@ use shared::{By, Choice, Look, OPEN, PAGE, Sort, Takes, Theme, Thing, WEB};
 
 use crate::settings::{self, Ai, Kind, Setting};
 
-/// The built-in parts.
+/// The pre-built apps.
 const PARTS: &[(&str, &str, &str)] = &[
     ("notebook", "Notebook", "notes write pages"),
     ("calendar", "Calendar", "events days month year to-do tasks"),
@@ -46,7 +46,7 @@ enum Asks {
 /// What a look does, not the brain. The last is what it has to be told.
 const LOOKS: &[(&str, &str, &str, Asks)] = &[
     ("home", "Home", "desktop board start", Asks::Nothing),
-    (OPEN, "Open", "app show part start", Asks::Which),
+    (OPEN, "Open", "app pre-built show start", Asks::Which),
     (PLAY, "Play", "game start", Asks::Which),
     (PAGE, "Page", "notebook note open", Asks::Page),
     (
@@ -63,8 +63,8 @@ const LOOKS: &[(&str, &str, &str, Asks)] = &[
     ),
     (
         "apps",
-        "Apps",
-        "programs parts games search open",
+        "Open",
+        "apps pre-built programs games menu search everything",
         Asks::Nothing,
     ),
     ("panes", "Panes", "windows open apps", Asks::Nothing),
@@ -278,7 +278,7 @@ fn choices(id: &str, offers: Option<&Vec<Choice>>) -> Vec<Choice> {
     let Some(offers) = offers else {
         return parts;
     };
-    // The brain knows its own parts best.
+    // The brain knows the pre-built apps best.
     let known = |offer: &Choice| parts.iter().find(|part| part.id == offer.id).cloned();
     let offers = offers.iter();
     offers

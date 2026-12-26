@@ -6,6 +6,13 @@ look. Happy Mask (`../happy-mask`) is the look. Termina, Communion and Link stay
 without it and don't know about each other. The user's calls, kept apart from
 suggestions, and what comes next: `../docs/features/bombers-notebook.md`.
 
+## Words
+
+The user's: **pre-built apps** are what comes inside Bombers (Calendar, Moods, Money, Clock, Weather, Notebook,
+Fitness, Habits, Music). **Apps** are only what Link makes. **Games** are neither and are never built in. Keep to them
+wherever a person reads. In the code a pre-built app is a `part` and an app is `added`. The menu on Alt+Space is called
+Open, and its id is still `apps`, since the user's own keys may have it.
+
 ## The folder
 
 ```
@@ -19,8 +26,8 @@ crates/shared/src/      what the brain and whatever talks to it both use. Happy 
   say.rs                the messages
   ai.rs                 what is said about the person's own AI
   lock.rs               what is locked, and the one answer to whether something may be shown
-  see.rs                what a look can show of the parts, the music, the weather and this PC, and how it changes it
-  parts.rs              what is in the built-in parts: calendar, fitness, habits, moods, money, clock, notebook
+  see.rs                what a look can show of the pre-built apps, the music, the weather and this PC, and how it changes it
+  parts.rs              what is in the pre-built apps: calendar, fitness, habits, moods, money, clock, notebook
   sound.rs, sound.js    what can be heard, and the script that sets a web page's level
   home.rs, line.rs      the folder, and the line on this PC
   start.rs              reaching the brain, and starting it
@@ -39,10 +46,10 @@ crates/brain/src/       `bombers.exe`
                         source.rs, aac.rs, net.rs, hls.rs, ts.rs, titles.rs: files and stations, read; resample.rs,
                         stretch.rs, equal.rs: how it sounds; pipe.rs, out.rs: to the speakers; spectrum.rs;
                         files.rs: folders, tags and covers; stations.rs: finding one
-  notes/                the built-in parts, out of the user's notes in Termina. mod.rs: the thread that reads
+  notes/                the pre-built apps, out of the user's notes in Termina. mod.rs: the thread that reads
                         them; book.rs: what may be read, and every change; set.rs: a piece's details; repeat.rs;
                         pages.rs: the notebook; meant.rs: what a typed line could be; units.rs: what a bare weight
-                        was in; one file for each part
+                        was in; one file for each of them
   apps.rs               the apps that were added with Link, and opening one
   clock.rs, bell.rs     timers, Pomodoro and reminders, and what they sound like
   monitor.rs            how this PC is doing. cards.rs and network.rs ask Windows for a part of it
@@ -105,7 +112,7 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   speakers, which doesn't open the microphone. The web view needs `HardwareMediaKeyHandling` off, or it takes the
   play key for itself.
 - Only the user's own Bombers takes the play key, never one with a folder from `BOMBERS_HOME`.
-- `Thing.of` is what it can be done for one of: apps for the theme, what can be heard for volume and mute.
+- `Thing.of` is what it can be done for one of: pre-built apps for the theme, what can be heard for volume and mute.
 - Bombers asks the AI itself (`Ask::Question`, then `Tell::Words` and `Done`). A tool never gets the key, only the
   answer, and gets none while its switch (`ai-link`, `ai-agent`) is off. Both start off. Turning one off, or
   disconnecting, stops an answer halfway. With the last AI gone they are all off again.
@@ -137,13 +144,13 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
 - Paused, the speakers are let go after 5 seconds, so that the PC can sleep. A station isn't paused but left.
 - A list from the internet only ever leads to the internet, never to a file on this PC.
 - Stations are from Radio Browser's list, which is free to use. SomaFM's own rules forbid other programs.
-- The parts keep nothing of their own: all of it is notes in Termina, as `tatl` would write them, and the user can
+- The pre-built apps keep nothing of their own: all of it is notes in Termina, as `tatl` would write them, and the user can
   type them there. Only timers and Pomodoro are here, in `clock.json`. `TATL_HOME` says where the notes are; a folder
   from `BOMBERS_HOME` has its own in `termina`. Only `notes/` talks to Termina's library, on one thread.
 - What is asked for in one `Ask::Write` is done together or not at all, and one undo takes it back. `#0` is what its
   first change made. A detail nobody here knows is kept as it was.
-- Something can be in several places. If one of them, or the thing itself, is in a locked part, it is hidden.
-  Undo is refused while any part is locked, because nobody can tell beforehand what it would bring back.
+- Something can be in several places. If one of them, or the thing itself, is in a locked pre-built app, it is hidden.
+  Undo is refused while any of them is locked, because nobody can tell beforehand what it would bring back.
 - Money is counted in the smallest coin, never in fractions. A line no amount can be read from is counted in
   `unread`, and never guessed.
 - A weight keeps the unit it was typed with: `135 lb`. The setting `weight` says what it is shown in, and what a bare
@@ -153,7 +160,7 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   waited for any more, and then takes what was shown last.
 - Bombers runs Link's program, `bottle.exe` beside it, and doesn't use its code. `start` is passed on to a look that
   says it can do it. Without one it opens in Link's own window, and answers once that is there. Names of apps are strangers' words: plain text, never longer or odder than they look.
-- What the Bombers from before kept comes over in `notes/old`, before any part opens. That Bombers is still used, so
+- What the Bombers from before kept comes over in `notes/old`, before any pre-built app opens. That Bombers is still used, so
   its folder is only ever read: the records are copied first and the copy is opened. A test never sees the user's own,
   only an `old` folder in its `BOMBERS_HOME`.
 - It only adds. `from-old-bombers.json`, beside the notes, says what is over, by the ids it had there, so nothing comes

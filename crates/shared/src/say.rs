@@ -171,7 +171,7 @@ pub const WINDOWS: &str = "windows";
 pub struct Chosen {
     /// Every setting, by its id in the list.
     pub values: BTreeMap<String, Value>,
-    /// The apps that have a theme of their own.
+    /// The pre-built apps that have a theme of their own.
     pub themes: BTreeMap<String, String>,
     /// What each key does.
     pub keys: BTreeMap<Key, Do>,

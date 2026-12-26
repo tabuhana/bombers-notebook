@@ -33,9 +33,10 @@ pub enum By {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Sort {
+    /// A pre-built app.
     Part,
     Game,
-    /// Added with Link.
+    /// An app, which is what Link makes.
     Added,
     #[default]
     Action,
@@ -181,13 +182,13 @@ impl fmt::Display for Wrong {
     }
 }
 
-/// What has apps to choose from.
+/// Opens a pre-built app.
 pub const OPEN: &str = "open";
 /// Opens a page of the notebook.
 pub const PAGE: &str = "page";
 /// Opens an address in the user's own browser.
 pub const WEB: &str = "web";
-/// Makes an app the same as everything else again.
+/// Makes a pre-built app the same as everything else again.
 pub const SAME: &str = "same";
 
 impl Do {

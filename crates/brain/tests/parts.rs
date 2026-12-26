@@ -1,4 +1,4 @@
-//! The built-in parts, with the real program and notes of their own.
+//! The pre-built apps, with the real program and notes of their own.
 
 mod installed;
 
