@@ -1,6 +1,6 @@
 //! What is said over the line, one JSON message to a line.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,9 @@ pub enum Ask {
     Write { n: u64, all: Vec<Write> },
     /// Takes the last change of the notes back, or does it again.
     TakeBack { n: u64, again: bool },
+    /// What a game had saved in the Bombers from before, by the name of its folder. For a game
+    /// that opens and has saved nothing here yet.
+    OldSaves { n: u64, game: String },
     /// Timers, and Pomodoro.
     Time { n: u64, to: Timing },
     /// Looks again which apps Link has added, for a menu that opens. A new `List` comes when they
@@ -109,6 +112,12 @@ pub enum Tell {
         n: u64,
         ids: Vec<Option<String>>,
     },
+    /// The files the game had there, by their names without the ending. It isn't told when there
+    /// are none.
+    OldSaves {
+        n: u64,
+        saves: BTreeMap<String, serde_json::Value>,
+    },
     /// A reminder, or a timer that ended. Bombers rings itself, and this is to show it.
     Notice(Notice),
     /// The next piece of an AI's answer.
@@ -149,6 +158,10 @@ pub struct State {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     pub can: BTreeMap<String, Vec<Choice>>,
+    /// The games that ask for their `OldSaves`, by the names of their folders. Only of these is it
+    /// said that what they had saved came over.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub games: BTreeSet<String>,
 }
 
 /// What a setting is while it is as Windows has it.

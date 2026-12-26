@@ -16,6 +16,7 @@ fn main() {
     }
     let mut look = Look::default();
     look.can.insert("close-window".into(), Vec::new());
+    look.games.insert("pinball".into());
     let (say, heard) = channel();
     let hears = move |heard| drop(say.send(heard));
     let _talk = Talk::open(home, &shared::program(), Some(look), hears).unwrap();
@@ -23,6 +24,9 @@ fn main() {
         match heard {
             Heard::Tell(Tell::State(_)) => note("opened"),
             Heard::Tell(Tell::Show) => note("in front"),
+            Heard::Tell(Tell::Notice(notice)) => {
+                std::fs::write(folder.join("card"), notice.text).unwrap();
+            }
             Heard::Tell(Tell::Quit) | Heard::Lost(_) => break,
             Heard::Tell(_) => {}
         }

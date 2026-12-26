@@ -8,6 +8,7 @@
 mod chosen;
 mod drawings;
 mod files;
+mod games;
 mod kept;
 mod pages;
 mod parts;
@@ -35,6 +36,7 @@ use super::set::Set;
 use super::units::Units;
 use super::{habits, money};
 pub use chosen::{Chosen, Here};
+pub use games::saves;
 use parts::{Is, Item};
 
 /// Beside the user's notes, so that it goes wherever they go.
@@ -43,6 +45,9 @@ const LEDGER: &str = "from-old-bombers.json";
 const NEXT: &str = "from-old-bombers.next";
 /// The notes as they were before anything came over. Only one, and only the first time.
 const BEFORE: &str = "before-old-bombers.db";
+
+/// In place of an id, for a setting and what a game had saved.
+const NOT_IN_THE_NOTES: &str = "not in the notes";
 
 const THERE: &str = "there is already one here with that name";
 
@@ -158,6 +163,11 @@ impl Ledger {
         Ok(write().map_err(|why| cant_write(&why))?)
     }
 
+    /// Whether anything of it was ever put there.
+    fn is_in_the_notes(&self) -> bool {
+        self.came.values().any(|id| id.parse::<Id>().is_ok())
+    }
+
     fn id(&self, keys: &[String]) -> Option<&String> {
         keys.iter().find_map(|key| self.came.get(key))
     }
@@ -190,6 +200,14 @@ pub fn bring(
 
     let mut report = Report::default();
     report.unread.extend(kept.unread);
+    let is_over = |key: &str| ledger.came.contains_key(key);
+    games::all(
+        &old.join("games"),
+        beside,
+        is_over,
+        &mut over,
+        &mut report.unread,
+    );
     for (what, why, many) in &over.nots {
         report.not(what, why, *many);
     }
@@ -224,7 +242,7 @@ pub fn bring(
     }
 
     // Before it is opened, which can change how the file is made.
-    if ledger.came.is_empty() {
+    if !ledger.is_in_the_notes() {
         report.is_copied = back_up(notes, beside)?;
     }
     let mut things = Things::open(notes)?;
@@ -245,7 +263,7 @@ pub fn bring(
                 }
             }
             if let Ok(id) = wrote {
-                let id = id.map_or_else(|| "a setting".into(), |id| id.to_string());
+                let id = id.map_or_else(|| NOT_IN_THE_NOTES.into(), |id| id.to_string());
                 let keys = item.keys.into_iter();
                 ledger.came.extend(keys.map(|key| (key, id.clone())));
             }
@@ -264,6 +282,42 @@ pub fn bring(
         keep()?;
     }
     Ok((report, chosen))
+}
+
+/// A window has these games, so what they had saved can be used now. It is only said the first time.
+pub fn are_here(notes: &Path, ids: &BTreeSet<String>, report: &mut Report) -> Result<(), Trouble> {
+    let beside = notes.parent().ok_or("The notes are in no folder")?;
+    let mut copied = ids.iter().filter(|id| games::is_copied(beside, id));
+    let Some(first) = copied.next() else {
+        return Ok(());
+    };
+    let mut ledger = settled(beside, notes)?;
+    let mut many = 0;
+    for id in std::iter::once(first).chain(copied) {
+        let key = games::key(id);
+        if !ledger.came.contains_key(&key) {
+            ledger.waits.remove(&key);
+            ledger.came.insert(key, NOT_IN_THE_NOTES.into());
+            many += 1;
+        }
+    }
+    if many == 0 {
+        return Ok(());
+    }
+    let count = report.count(games::GAMES);
+    count.came += many;
+    match count.nots.remove(games::NOT_HERE) {
+        Some(waited) if waited > many => {
+            count.nots.insert(games::NOT_HERE.into(), waited - many);
+        }
+        Some(_) => {}
+        None => count.found += many,
+    }
+    ledger.last = report.clone();
+    let next = beside.join(NEXT);
+    ledger.write(&next)?;
+    fs::rename(&next, beside.join(LEDGER)).map_err(|why| cant_write(&why))?;
+    Ok(())
 }
 
 /// The list as it is. If Bombers stopped halfway last time, the notes say whether that was before
@@ -480,7 +534,7 @@ impl Bring {
             Is::TieName(ends, name) => {
                 people::name_tie(turn, self.today, name, self.both(ends, ledger)?)?
             }
-            Is::Setting => return Ok(None),
+            Is::Elsewhere => return Ok(None),
         };
         for key in &item.keys {
             self.came.insert(key.clone(), id);

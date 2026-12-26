@@ -53,7 +53,7 @@ pub enum Is {
     /// What the two are to each other.
     TieName([String; 2], String),
     /// It isn't in the notes, and is only counted with them.
-    Setting,
+    Elsewhere,
 }
 
 #[derive(Default)]

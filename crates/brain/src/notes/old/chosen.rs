@@ -64,7 +64,7 @@ pub fn all(old: &Old, here: &Here, over: &mut Over) -> Chosen {
             over.not(WHAT, THERE);
         } else if let Some(town) = town(row) {
             chosen.town = Some(town);
-            over.puts(vec!["weather/shown".into()], WHAT, Is::Setting);
+            over.puts(vec!["weather/shown".into()], WHAT, Is::Elsewhere);
         } else {
             over.not(WHAT, "it doesn't say where it is");
         }
@@ -78,7 +78,7 @@ pub fn all(old: &Old, here: &Here, over: &mut Over) -> Chosen {
             over.not(what, THERE);
         } else {
             chosen.settings.push((setting.id, value));
-            over.puts(vec![format!("settings/{id}")], what, Is::Setting);
+            over.puts(vec![format!("settings/{id}")], what, Is::Elsewhere);
         }
     };
     let timer = &old.app("pomodoro").settings;

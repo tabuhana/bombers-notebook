@@ -165,6 +165,9 @@ crates/brain/tests/     the real program with a real brain, pretend windows and 
   pages, since the old one never said which way it goes.
 - What has no place here yet, such as pictures of people, is in that list under `waits` and never under `came`. A Bombers
   that has a place for it gives it the same keys, and it comes.
+- What a game had saved there is copied as it is, beside the notes in `from-old-bombers.games`, at every start until the
+  old one is gone. So a game that comes later finds its own. It asks with `OldSaves` when it opens, and Fuse and the game
+  know what the files mean, not Bombers. It is only said to have come once a window has the game (`Look.games`). So the card waits for a window.
 - A drawing is what was done, in turn. An eraser and a fill only know what was drawn before them, never the text.
 - When a game was last played is known from its sound, which is there for as long as it is open.
 - Every point of the rain map counts as a question to Open-Meteo, which gives 600 a minute for free and only to programs

@@ -57,6 +57,8 @@ pub enum Word {
     Came(String),
     /// What the user had chosen there and hasn't here.
     Chose(old::Chosen),
+    /// What a game had saved in the Bombers from before.
+    OldSaves(Asked, BTreeMap<String, serde_json::Value>),
     /// The clock needs these all the time.
     Times(Vec<Kept<Reminder>>, Vec<Kept<Place>>),
 }
@@ -67,6 +69,9 @@ enum Order {
     Lock(Lock),
     Write(Asked, Vec<parts::Write>),
     TakeBack(Asked, bool),
+    OldSaves(Asked, String),
+    /// A window came, and has these.
+    Games(BTreeSet<String>),
     /// What Windows counts money in.
     Coin(Option<String>),
     /// What weights are in.
@@ -88,6 +93,7 @@ impl Notes {
             lock,
             coin: None,
             units: Units::open(&home.folder),
+            came: None,
             looked: BTreeSet::new(),
             told: BTreeMap::new(),
             times: None,
@@ -121,6 +127,16 @@ impl Notes {
     pub fn take_back(&self, asked: Asked, again: bool) {
         let _ = self.0.send(Order::TakeBack(asked, again));
     }
+
+    /// Has to be told of every window, since it is when the user hears what came over.
+    pub fn games(&self, ids: BTreeSet<String>) {
+        let _ = self.0.send(Order::Games(ids));
+    }
+
+    /// Asked here, so that the answer waits until everything has come over.
+    pub fn old_saves(&self, asked: Asked, game: String) {
+        let _ = self.0.send(Order::OldSaves(asked, game));
+    }
 }
 
 /// A test never sees the user's own notes, unless it says where they are itself.
@@ -147,6 +163,8 @@ struct Shelf {
     lock: Lock,
     coin: Option<String>,
     units: Units,
+    /// From the Bombers from before, until there is a window to say it to.
+    came: Option<Result<old::Report, String>>,
     looked: BTreeSet<See>,
     /// What each was told last.
     told: BTreeMap<See, Seen>,
@@ -195,16 +213,32 @@ impl Shelf {
         }
     }
 
-    fn bring(&self) {
+    fn bring(&mut self) {
         let (Some((old, here)), Some(file)) = (&self.old, &self.file) else {
             return;
         };
-        let said = match old::bring(old, file, here, self.today) {
-            Ok((report, chosen)) => {
-                let _ = self.say.send(News::Notes(Word::Chose(chosen)));
+        let came = old::bring(old, file, here, self.today).map(|(report, chosen)| {
+            let _ = self.say.send(News::Notes(Word::Chose(chosen)));
+            report
+        });
+        self.came = Some(came.map_err(|why| why.0));
+    }
+
+    fn has_games(&mut self, ids: &BTreeSet<String>) {
+        let said = match self
+            .came
+            .take()
+            .unwrap_or_else(|| Ok(old::Report::default()))
+        {
+            Ok(mut report) => {
+                // When this fails they are still copied, and the next window tries again.
+                if let Some(file) = &self.file {
+                    let _ = old::are_here(file, ids, &mut report);
+                }
                 old::told(&report)
             }
-            Err(why) => Some(format!("Nothing came over from the old Bombers. {}", why.0)),
+            // What stands before the first colon is shown as its heading.
+            Err(why) => Some(format!("Nothing came over from the old Bombers: {why}")),
         };
         if let Some(said) = said {
             let _ = self.say.send(News::Notes(Word::Came(said)));
@@ -230,6 +264,17 @@ impl Shelf {
                 let took = self.take_back(again).map(|()| Vec::new());
                 let took = took.map_err(|why| why.0);
                 self.answers.push(Word::Wrote(asked, took));
+            }
+            Order::Games(ids) => {
+                self.has_games(&ids);
+                return false;
+            }
+            Order::OldSaves(asked, game) => {
+                let beside = self.file.as_deref().and_then(Path::parent);
+                let saves = beside.map(|beside| old::saves(beside, &game));
+                self.answers
+                    .push(Word::OldSaves(asked, saves.unwrap_or_default()));
+                return false;
             }
         }
         true

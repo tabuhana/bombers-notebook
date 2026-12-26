@@ -321,3 +321,39 @@ fn a_bare_weight_is_what_the_user_picked_and_one_with_a_unit_stays() {
     until(&mut window, has("Weight: 160 lb"));
     until(&mut window, has("Weight: 72.5 kg"));
 }
+
+#[test]
+fn a_game_gets_what_it_had_saved_in_the_old_bombers_unless_games_are_locked() {
+    let pc = Pc::new();
+    let folder = pc.file("old/games/pinball");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("saved.json"), r#"{"best":4200}"#).unwrap();
+    // As the first thing that is ever asked, so it waits until all has come over.
+    let mut window = pc.window();
+    let asks = |window: &mut Tool, game: &str| {
+        let game = game.to_owned();
+        let wanted = window.say(|n| Ask::OldSaves { n, game });
+        let mut found = None;
+        loop {
+            match window.next() {
+                Tell::OldSaves { n, saves } if n == wanted => found = Some(saves),
+                Tell::Done { n, trouble } if n == wanted => return (found, trouble),
+                _ => {}
+            }
+        }
+    };
+    let (found, trouble) = asks(&mut window, "pinball");
+    assert_eq!(found.unwrap()["saved"]["best"], 4200);
+    assert_eq!(trouble, None);
+    assert_eq!(asks(&mut window, "chess"), (None, None));
+
+    let first = Locking::NewPin(Secret::new(PIN));
+    let these = Locking::These([shared::GAMES.to_owned()].into());
+    for to in [first, these] {
+        let pin = Some(Secret::new(PIN));
+        let n = window.say(|n| Ask::Lock { n, pin, to });
+        assert_eq!(window.done(n).1, None);
+    }
+    let (found, trouble) = asks(&mut window, "pinball");
+    assert!(found.is_none() && trouble.is_some());
+}

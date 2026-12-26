@@ -43,6 +43,21 @@ impl Pc {
         fs::write(folder.join("state.json"), all.to_string()).unwrap();
     }
 
+    fn saves(&self, file: &str, text: &str) {
+        let file = self.old().join("games").join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+
+    fn has(&self, games: &[&str], report: &mut Report) {
+        let games = games.iter().map(|id| (*id).to_owned()).collect();
+        are_here(&self.notes(), &games, report).unwrap();
+    }
+
+    fn saved(&self, game: &str) -> Value {
+        json!(saves(self.notes().parent().unwrap(), game))
+    }
+
     fn records(&mut self) -> &Connection {
         let folder = self.old().join("records");
         self.store.get_or_insert_with(|| {
@@ -814,6 +829,167 @@ fn what_was_chosen_there_comes_unless_it_was_chosen_here() {
 }
 
 #[test]
+fn every_game_finds_what_it_saved_and_one_that_comes_later_too() {
+    let pc = Pc::new();
+    pc.saves("pinball/records.json", r#"{"high":4200}"#);
+    pc.saves("pinball/saved.json", r#"{"best":4200,"game":{"ball":2}}"#);
+    pc.saves("rustworks/progress.json", r#"{"chapter":3}"#);
+    pc.saves("engine-gba/files/a.state", "\u{1}\0 no text");
+    pc.saves("workbench/saved.json", "{}");
+    pc.saves("no game!/saved.json", "{}");
+    fs::create_dir_all(pc.old().join("games/empty")).unwrap();
+    let before = everything(&pc.old());
+    let mut report = pc.brings();
+    assert_eq!(count(&report, games::GAMES), (2, 0, 0, 2));
+    assert_eq!(told(&report), None);
+    // `chess` never saved anything, and the others aren't names of games.
+    pc.has(&["chess", "pinball", "..", ""], &mut report);
+    assert_eq!(count(&report, games::GAMES), (2, 1, 0, 1));
+    assert_eq!(count(&report, "saves of a console's games"), (1, 0, 0, 1));
+    assert!(told(&report).unwrap().contains("matches (1)"));
+    assert!(before == everything(&pc.old()));
+    let right = json!({ "records": { "high": 4200 },
+                        "saved": { "best": 4200, "game": { "ball": 2 } } });
+    assert_eq!(pc.saved("pinball"), right);
+    // It isn't here yet, and what it saved is.
+    assert_eq!(
+        pc.saved("rustworks"),
+        json!({ "progress": { "chapter": 3 } })
+    );
+    let state = pc.beside(games::COPIES).join("engine-gba/files/a.state");
+    assert_eq!(fs::read(state).unwrap(), b"\x01\0 no text");
+    for none in [
+        "workbench",
+        "empty",
+        "chess",
+        "",
+        "..",
+        "../../old/games/pinball",
+    ] {
+        assert_eq!(pc.saved(none), json!({}), "{none}");
+    }
+
+    let ledger = || Ledger::read(&pc.beside(LEDGER)).unwrap().unwrap();
+    let waits = ["game/engine-gba", "game/rustworks"].map(String::from);
+    assert_eq!(ledger().waits, waits.into());
+    assert!(ledger().came.contains_key("game/pinball"));
+    let mut again = Report::default();
+    pc.has(&["pinball"], &mut again);
+    assert_eq!(again, Report::default());
+
+    // The old one is played on, and then it is gone.
+    pc.saves("pinball/saved.json", r#"{"best":9000}"#);
+    pc.saves("chess/saved.json", r#"{"best":7}"#);
+    let mut report = pc.brings();
+    pc.has(&["chess", "pinball"], &mut report);
+    assert_eq!(count(&report, games::GAMES), (3, 1, 1, 1));
+    fs::remove_dir_all(pc.old().join("games")).unwrap();
+    assert_eq!(pc.brings().came(), 0);
+    assert_eq!(pc.saved("pinball")["saved"], json!({ "best": 9000 }));
+    assert_eq!(pc.saved("chess"), json!({ "saved": { "best": 7 } }));
+
+    // The last one comes when the old Bombers is no longer there.
+    let mut report = Report::default();
+    pc.has(&["rustworks"], &mut report);
+    assert_eq!(count(&report, games::GAMES), (1, 1, 0, 0));
+    assert_eq!(
+        told(&report).unwrap(),
+        "Came over from the old Bombers: games' scores and matches (1)"
+    );
+}
+
+/// Those of version 21 that open from Bombers' own folder: the first six, and what comes with them.
+const FIRST: [&str; 6] = [
+    "candy-stack",
+    "dead-mans-shell",
+    "demons-hand",
+    "pinball",
+    "riichi",
+    "solitaire",
+];
+const THEN: [&str; 12] = [
+    "battleship",
+    "bomb-party",
+    "chess",
+    "connect-four",
+    "dodge-trainer",
+    "mahjong-match",
+    "mancala",
+    "minesweeper",
+    "monopoly",
+    "songless",
+    "stackfall",
+    "word-sprint",
+];
+
+#[test]
+fn all_the_games_of_the_desk_get_their_own_in_two_goes() {
+    let pc = Pc::new();
+    let saved = json!({ "best": 9_007_199_254_740_991_u64, "level": 0.1, "name": "Zoë 🎲",
+                        "game": { "board": [[0, 1], [null, -3]], "over": false } });
+    let table = json!({ "seats": ["you", null], "bank": 20580 });
+    for game in FIRST.iter().chain(&THEN) {
+        let mut own = saved.clone();
+        own["of"] = json!(game);
+        pc.saves(&format!("{game}/saved.json"), &own.to_string());
+        pc.saves(&format!("{game}/room-match.json"), &table.to_string());
+    }
+    let mut report = pc.brings();
+    pc.has(&FIRST, &mut report);
+    assert_eq!(count(&report, games::GAMES), (18, 6, 0, 12));
+    let mut report = pc.brings();
+    pc.has(&[&FIRST[..], &THEN[..]].concat(), &mut report);
+    assert_eq!(count(&report, games::GAMES), (18, 12, 6, 0));
+    assert!(told(&report).unwrap().ends_with("matches (12)"));
+    for game in FIRST.iter().chain(&THEN) {
+        let mut own = saved.clone();
+        own["of"] = json!(game);
+        assert_eq!(
+            pc.saved(game),
+            json!({ "saved": own, "room-match": table }),
+            "{game}"
+        );
+    }
+}
+
+#[test]
+fn the_notes_are_still_copied_first_when_only_games_came_before() {
+    let pc = Pc::new();
+    pc.saves("pinball/saved.json", r#"{"best":1}"#);
+    pc.has(&["pinball"], &mut pc.brings());
+    assert!(!pc.notes().exists());
+    drop(Things::open(&pc.notes()).unwrap());
+    pc.keeps("moods", &moods());
+    assert!(pc.brings().is_copied);
+    assert!(pc.beside(BEFORE).exists());
+}
+
+#[test]
+fn a_save_that_isnt_whole_never_takes_the_place_of_one_that_is() {
+    let pc = Pc::new();
+    pc.saves("chess/saved.json", r#"{"best":7}"#);
+    pc.has(&["chess"], &mut pc.brings());
+    pc.saves("chess/saved.json", r#"{"best":"#);
+    pc.saves("chess/other.json", "[1]");
+    pc.saves("mancala/saved.json", "\0\0\0");
+    let report = pc.brings();
+    let unread: Vec<&String> = report.unread.keys().collect();
+    assert_eq!(unread, ["the game chess", "the game mancala"]);
+    assert_eq!(count(&report, games::GAMES), (1, 0, 1, 0));
+    assert_eq!(
+        pc.saved("chess"),
+        json!({ "other": [1], "saved": { "best": 7 } })
+    );
+    assert_eq!(pc.saved("mancala"), json!({}));
+
+    pc.saves("mancala/saved.json", r#"{"best":3}"#);
+    let mut report = pc.brings();
+    pc.has(&["chess", "mancala"], &mut report);
+    assert_eq!(count(&report, games::GAMES), (2, 1, 1, 0));
+    assert_eq!(pc.saved("mancala")["saved"]["best"], 3);
+}
+
+#[test]
 fn no_old_bombers_leaves_no_trace() {
     let pc = Pc::new();
     assert_eq!(pc.brings(), Report::default());
@@ -830,8 +1006,28 @@ fn the_copy_comes_over_whole_and_once() {
     assert!(!notes.exists() && old != notes);
     let before = everything(&old);
     let today = jiff::Zoned::now().date();
-    let first = bring(&old, &notes, &Here::default(), today).unwrap();
+    let mut first = bring(&old, &notes, &Here::default(), today).unwrap();
+    let games: BTreeSet<String> = FIRST.iter().chain(&THEN).map(|id| (*id).into()).collect();
+    are_here(&notes, &games, &mut first.0).unwrap();
     println!("{}\n{}", first.0, told(&first.0).unwrap_or_default());
+    for game in &games {
+        let found = saves(notes.parent().unwrap(), game);
+        println!(
+            "{game}: {}",
+            found.keys().cloned().collect::<Vec<_>>().join(", ")
+        );
+        let there = fs::read_dir(old.join("games").join(game))
+            .unwrap()
+            .flatten();
+        let mut many = 0;
+        for file in there.map(|one| one.path()) {
+            let name = file.file_stem().unwrap().to_str().unwrap();
+            let is: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+            assert!(found[name] == is, "{game} has {name} as it was");
+            many += 1;
+        }
+        assert_eq!(found.len(), many, "{game} has all of it");
+    }
     let again = bring(&old, &notes, &Here::default(), today).unwrap().0;
     println!("again:\n{again}");
     assert_eq!(again.came(), 0);

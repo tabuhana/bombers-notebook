@@ -624,6 +624,22 @@ fn opening_it_opens_the_window_and_the_second_time_brings_it_forward() {
 }
 
 #[test]
+fn a_window_hears_what_came_over_and_only_of_the_games_it_has() {
+    let pc = Pc::new();
+    for game in ["pinball", "chess"] {
+        let folder = pc.file("old/games").join(game);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("saved.json"), "{}").unwrap();
+    }
+    let program = installed(&pc);
+    opens(&pc, &program, &[]);
+    let card = || std::fs::read_to_string(pc.file("card")).unwrap_or_default();
+    wait("the card", || !card().is_empty());
+    let right = "Came over from the old Bombers: games' scores and matches (1)";
+    assert_eq!(card(), right);
+}
+
+#[test]
 fn with_windows_it_opens_the_window_only_when_it_cant_wait_by_the_clock() {
     let pc = Pc::new();
     let program = installed(&pc);

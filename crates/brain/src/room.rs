@@ -384,6 +384,12 @@ impl Room {
                 };
                 self.done.push((id, n, trouble));
             }
+            News::Notes(notes::Word::OldSaves((id, n), saves)) => {
+                if !saves.is_empty() {
+                    self.tell(id, Tell::OldSaves { n, saves });
+                }
+                self.done.push((id, n, None));
+            }
             News::Notes(notes::Word::Came(text)) => {
                 self.came = Some(Notice {
                     section: NOTEBOOK.into(),
@@ -529,6 +535,9 @@ impl Room {
             },
             Ask::Write { n, all } => return self.showing.notes().write((id, n), all),
             Ask::TakeBack { n, again } => return self.showing.notes().take_back((id, n), again),
+            Ask::OldSaves { n, game } => {
+                return self.showing.notes().old_saves((id, n), game);
+            }
             Ask::Time { n, to } => (n, self.clock.does(to, Timestamp::now())),
             Ask::WeatherAt { n, town } => (n, self.showing.pick(town).err()),
             Ask::Do { n, what } => match self.does(id, n, &what) {
@@ -580,15 +589,16 @@ impl Room {
         if let Some(why) = why {
             return self.tell(id, Tell::Refused(why.into()));
         }
-        let is_look = look.is_some();
+        let games = look.as_ref().map(|look| look.games.clone());
         if let Some(who) = self.who.get_mut(&id) {
             who.look = look;
             who.is_greeted = true;
         }
-        if is_look {
+        if let Some(games) = games {
             self.in_use = Some(id);
             self.window = None;
             self.apps.read();
+            self.showing.notes().games(games);
         }
         let state = State {
             list: self.list(id),
@@ -812,6 +822,9 @@ impl Room {
             }
             Ask::Time { n, .. } => {
                 return (!lock.shows(CLOCK)).then_some(*n);
+            }
+            Ask::OldSaves { n, .. } => {
+                return (!lock.shows(GAMES)).then_some(*n);
             }
             // What it changes by its id is looked at where the notes are.
             Ask::Write { n, all } => {
