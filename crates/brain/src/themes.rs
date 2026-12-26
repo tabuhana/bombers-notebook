@@ -33,6 +33,7 @@ built_in!(
     "flexoki-light",
     "gruvbox",
     "hackerman",
+    "harbour",
     "jade-horse",
     "kanagawa",
     "last-horizon",
@@ -41,8 +42,10 @@ built_in!(
     "matte-black",
     "miasma",
     "nord",
+    "porch",
     "ristretto",
     "rose-pine",
+    "sea-wall",
     "solitude",
     "starship",
     "tokyo-night",
@@ -228,6 +231,8 @@ fn theme(id: &str, names: &Names, made_of: Option<MadeOf>) -> Result<Theme> {
             bright_magenta: said(&["bright_magenta", "bright_purple", "color13"])
                 .unwrap_or(magenta),
             bright_cyan: said(&["bright_cyan", "color14"]).unwrap_or(cyan),
+            ground: said(&["ground"]),
+            sky: said(&["sky"]),
         },
     })
 }
@@ -263,6 +268,29 @@ mod tests {
             (100.0, 8.0)
         );
         assert_eq!(made_of("acrylic").frost, 85.0);
+    }
+
+    #[test]
+    fn only_a_theme_from_a_painting_has_a_ground_and_a_sky() {
+        let (themes, _) = all(Path::new("no such folder"));
+        let with = |theme: &&Theme| theme.palette.ground.is_some() || theme.palette.sky.is_some();
+        let with: Vec<_> = themes.iter().filter(with).collect();
+        let ids: Vec<_> = with.iter().map(|theme| theme.id.as_str()).collect();
+        assert_eq!(ids, ["harbour", "porch", "sea-wall"]);
+        assert!(with.iter().all(|theme| theme.is_light));
+        let wall = with[2];
+        assert_eq!(wall.name, "Sea Wall");
+        assert_eq!(wall.palette.ground, Some(Colour(0x00ea_d7b4)));
+        assert_eq!(wall.palette.sky, Some(Colour(0x0058_a9f5)));
+
+        // The window gets them, and a theme without them is sent as it always was.
+        let sent = serde_json::to_value(wall).unwrap();
+        assert_eq!(sent["palette"]["sky"], "#58a9f5");
+        assert_eq!(serde_json::from_value::<Theme>(sent).unwrap(), *wall);
+        let nord = themes.iter().find(|theme| theme.id == "nord").unwrap();
+        let sent = serde_json::to_value(nord).unwrap();
+        assert_eq!(sent["palette"].get("ground"), None);
+        assert_eq!(serde_json::from_value::<Theme>(sent).unwrap(), *nord);
     }
 
     #[test]

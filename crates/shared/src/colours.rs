@@ -95,4 +95,10 @@ pub struct Palette {
     pub bright_cyan: Colour,
     pub bright_blue: Colour,
     pub bright_magenta: Colour,
+    /// What a scene stands on, and its sky at noon. Omarchy has neither, and only a theme
+    /// taken from a painting says them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground: Option<Colour>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<Colour>,
 }

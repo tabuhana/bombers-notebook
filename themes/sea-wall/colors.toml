@@ -1,0 +1,36 @@
+# Taken from the living painting "Sea wall".
+mode = "light"
+
+accent = "#2a9cc4"
+selection = "#e0d0b2"
+muted = "#c6b79d"
+
+background = "#f7f0e2"
+dark_background = "#ebe4d7"
+darker_background = "#ded8cb"
+lighter_background = "#ebdfc8"
+
+foreground = "#24384a"
+dark_foreground = "#667685"
+light_foreground = "#3e5162"
+bright_foreground = "#24384a"
+
+red = "#cf5a3e"
+yellow = "#f0bb22"
+orange = "#d98a45"
+green = "#5a8236"
+cyan = "#3fb0cf"
+blue = "#3a86d0"
+magenta = "#c06a8a"
+brown = "#774c26"
+
+bright_red = "#cf5a3e"
+bright_yellow = "#f0bb22"
+bright_green = "#5a8236"
+bright_cyan = "#3fb0cf"
+bright_blue = "#3a86d0"
+bright_magenta = "#c06a8a"
+
+# What the painting stands on, and its sky at noon. The widgets that are a scene take their desk, walls and sky from these.
+ground = "#ead7b4"
+sky = "#58a9f5"

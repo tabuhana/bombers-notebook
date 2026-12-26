@@ -17,7 +17,8 @@ Open, and its id is still `apps`, since the user's own keys may have it.
 
 ```
 scripts/check.sh        fmt, clippy (warnings fail), tests: the one check run
-themes/                 the built-in themes. All but `happy-mask` are Omarchy's, with their licence
+themes/                 the built-in themes, Omarchy's with their licence. Ours are `happy-mask`, `glass`, `acrylic`, and
+                        `harbour`, `porch` and `sea-wall`, which are taken from paintings and say a `ground` and a `sky`
 crates/shared/src/      what the brain and whatever talks to it both use. Happy Mask depends on it
   list.rs               a thing on the list, and something to do, as it is typed
   key.rs                a key, written GPUI's way

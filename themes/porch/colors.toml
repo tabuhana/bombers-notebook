@@ -1,0 +1,36 @@
+# Taken from the living painting "Porch".
+mode = "light"
+
+accent = "#2f6fd0"
+selection = "#dccfb8"
+muted = "#c4b8a6"
+
+background = "#f4efe6"
+dark_background = "#e8e3db"
+darker_background = "#dcd7cf"
+lighter_background = "#e7ddcc"
+
+foreground = "#2a2f45"
+dark_foreground = "#6b6f80"
+light_foreground = "#44495d"
+bright_foreground = "#2a2f45"
+
+red = "#c9553e"
+yellow = "#e8c04a"
+orange = "#e8892a"
+green = "#6a9e3c"
+cyan = "#3fb3c8"
+blue = "#3d7fe0"
+magenta = "#7a64c8"
+brown = "#804b17"
+
+bright_red = "#c9553e"
+bright_yellow = "#e8c04a"
+bright_green = "#6a9e3c"
+bright_cyan = "#3fb3c8"
+bright_blue = "#3d7fe0"
+bright_magenta = "#7a64c8"
+
+# What the painting stands on, and its sky at noon. The widgets that are a scene take their desk, walls and sky from these.
+ground = "#d8b48a"
+sky = "#449cf0"

@@ -1,0 +1,36 @@
+# Taken from the living painting "Harbour".
+mode = "light"
+
+accent = "#1f8fc4"
+selection = "#e3cfb0"
+muted = "#c9b9a0"
+
+background = "#f6ead6"
+dark_background = "#eadecb"
+darker_background = "#ddd3c1"
+lighter_background = "#ecdcc2"
+
+foreground = "#173a52"
+dark_foreground = "#5d7486"
+light_foreground = "#335167"
+bright_foreground = "#173a52"
+
+red = "#d9524a"
+yellow = "#e5b12a"
+orange = "#e0874e"
+green = "#5f8a3e"
+cyan = "#2aa7c9"
+blue = "#2f7fc6"
+magenta = "#d0487a"
+brown = "#7b4a2b"
+
+bright_red = "#d9524a"
+bright_yellow = "#e5b12a"
+bright_green = "#5f8a3e"
+bright_cyan = "#2aa7c9"
+bright_blue = "#2f7fc6"
+bright_magenta = "#d0487a"
+
+# What the painting stands on, and its sky at noon. The widgets that are a scene take their desk, walls and sky from these.
+ground = "#efd3ad"
+sky = "#359ef5"
