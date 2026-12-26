@@ -8,10 +8,10 @@ use std::time::SystemTime;
 
 use jiff::civil::{Date, DateTime};
 use shared::Lock;
-use termina_core::{Id, Is as Found, Said, Turn};
+use termina_core::{Id, Is as Found, Said, Turn, blocks};
 
 use super::kept::{ITSELF, Old, Row};
-use super::pages::{APART, blocks};
+use super::pages::APART;
 use super::parts::{Called, Is, Item, Over};
 use super::{No, last};
 use crate::notes::book::{Book, part_of};

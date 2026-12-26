@@ -7,6 +7,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use shared::parts::Stroke;
+use termina_core::blocks;
 
 use super::parts::{Is, Over};
 use crate::notes::book::part_of;
@@ -157,121 +158,9 @@ fn unquoted(value: &str) -> String {
     inside('"').or_else(|| inside('\'')).unwrap_or(value).into()
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Text,
-    Item,
-    Table,
-    Quote,
-    /// Until this many of this letter end it.
-    Code(char, usize),
-}
-
-fn is_item(line: &str) -> bool {
-    let line = line.trim_start();
-    if ["- ", "* ", "+ "].iter().any(|sign| line.starts_with(sign)) {
-        return true;
-    }
-    let rest = line.trim_start_matches(|letter: char| letter.is_ascii_digit());
-    rest.len() < line.len() && (rest.starts_with(". ") || rest.starts_with(") "))
-}
-
-fn is_heading(line: &str) -> bool {
-    let rest = line.trim_start_matches('#');
-    (1..=6).contains(&(line.len() - rest.len())) && rest.starts_with(' ')
-}
-
-fn fence(line: &str) -> Option<(char, usize)> {
-    let line = line.trim_start();
-    let sign = line
-        .chars()
-        .next()
-        .filter(|sign| ['`', '~'].contains(sign))?;
-    let long = line.chars().take_while(|letter| *letter == sign).count();
-    (long >= 3).then_some((sign, long))
-}
-
-/// A page is made of these, in order: a heading, a paragraph, a line of a list, a table, a quote
-/// or some code. No line is lost but for the empty ones between them.
-pub fn blocks(text: &str) -> Vec<String> {
-    let mut blocks: Vec<(Kind, String)> = Vec::new();
-    let mut open = false;
-    for line in text.lines() {
-        let last = blocks.last_mut().filter(|_| open);
-        if let Some((Kind::Code(sign, long), code)) = last {
-            code.push('\n');
-            code.push_str(line);
-            let is_end = fence(line).is_some_and(|(one, many)| one == *sign && many >= *long)
-                && line.trim().chars().all(|letter| letter == *sign);
-            open = !is_end;
-            continue;
-        }
-        if line.trim().is_empty() {
-            open = false;
-            continue;
-        }
-        let kind = if let Some((sign, long)) = fence(line) {
-            Kind::Code(sign, long)
-        } else if is_item(line) {
-            Kind::Item
-        } else if line.trim_start().starts_with('|') {
-            Kind::Table
-        } else if line.trim_start().starts_with('>') {
-            Kind::Quote
-        } else {
-            Kind::Text
-        };
-        let last = blocks.last_mut().filter(|_| open);
-        match last {
-            Some((before, block))
-                if kind != Kind::Item
-                    && !is_heading(line)
-                    && (*before == kind || (*before == Kind::Item && kind == Kind::Text)) =>
-            {
-                block.push('\n');
-                block.push_str(line);
-            }
-            _ => blocks.push((kind, line.into())),
-        }
-        // A heading is only its own line.
-        open = !is_heading(line);
-    }
-    blocks.into_iter().map(|(_, block)| block).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const NOTE: &str = "# Title\nright under it\nand on\n\n- one\n  more of one\n- [ ] two\n    - in two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n> said\n> so\n\n```rust\nfn main() {\n\n    # not a heading\n}\n```\n1. first\n2) second\n#tag is text\n---\nlast";
-
-    #[test]
-    fn a_note_is_cut_where_its_pieces_end() {
-        let right = [
-            "# Title",
-            "right under it\nand on",
-            "- one\n  more of one",
-            "- [ ] two",
-            "    - in two",
-            "| a | b |\n|---|---|\n| 1 | 2 |",
-            "> said\n> so",
-            "```rust\nfn main() {\n\n    # not a heading\n}\n```",
-            "1. first",
-            "2) second\n#tag is text\n---\nlast",
-        ];
-        assert_eq!(blocks(NOTE), right);
-    }
-
-    #[test]
-    fn no_line_is_lost() {
-        let lines = |text: &str| {
-            let lines = text.lines().filter(|line| !line.trim().is_empty());
-            lines.map(str::to_owned).collect::<Vec<_>>()
-        };
-        for note in [NOTE, "```\nnever closed\n\nstill in it", "", "\n\n", "one"] {
-            assert_eq!(lines(&blocks(note).join("\n")), lines(note));
-        }
-    }
 
     #[test]
     fn what_is_said_at_the_top_becomes_names() {
